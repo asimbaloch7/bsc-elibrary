@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EmptyState } from '../components/EmptyState';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { SearchBar } from '../components/SearchBar';
+import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../context/ToastContext';
+import { CATEGORIES } from '../lib/config';
+import { deleteBook, matchesBookSearch, subscribeToBooks } from '../services/books';
+import { bookHasActiveBorrows } from '../services/borrows';
+
+export function AdminBooks() {
+  const toast = useToast();
+  const [books, setBooks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+  const [availability, setAvailability] = useState('all');
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    return subscribeToBooks((next) => {
+      setBooks(next);
+      setLoading(false);
+    });
+  }, []);
+
+  const filtered = useMemo(() => {
+    return books.filter((book) => {
+      if (!matchesBookSearch(book, search)) return false;
+      if (category !== 'all' && book.category !== category) return false;
+      if (availability === 'available' && Number(book.availableCopies) < 1) return false;
+      if (availability === 'out' && Number(book.availableCopies) > 0) return false;
+      return true;
+    });
+  }, [books, search, category, availability]);
+
+  async function handleDelete() {
+    setBusy(true);
+    try {
+      const hasActive = await bookHasActiveBorrows(pendingDelete.id);
+      if (hasActive) {
+        toast.error('This title still has copies on loan. Return them before deleting.');
+        setPendingDelete(null);
+        return;
+      }
+      await deleteBook(pendingDelete.id);
+      toast.success('Book deleted.');
+      setPendingDelete(null);
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Admin</p>
+          <h1>Manage books</h1>
+          <p className="muted">Add titles, update stock, and keep cover images current.</p>
+        </div>
+        <Link to="/admin/books/new" className="btn btn-primary">
+          <Plus size={16} /> Add book
+        </Link>
+      </header>
+
+      <div className="filters">
+        <SearchBar value={search} onChange={setSearch} placeholder="Search title, author, or ISBN" />
+        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="all">All categories</option>
+          {CATEGORIES.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+        <select value={availability} onChange={(event) => setAvailability(event.target.value)}>
+          <option value="all">Any availability</option>
+          <option value="available">Has copies</option>
+          <option value="out">None available</option>
+        </select>
+      </div>
+
+      {loading ? (
+        <LoadingSpinner label="Loading books…" />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="No books yet"
+          body="Add the first title to start issuing books to students."
+          action={
+            <Link to="/admin/books/new" className="btn btn-primary">
+              Add book
+            </Link>
+          }
+        />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Book</th>
+                <th>Category</th>
+                <th>Stock</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((book) => (
+                <tr key={book.id}>
+                  <td>
+                    <Link to={`/books/${book.id}`} className="table-book">
+                      {book.coverImageUrl ? (
+                        <img src={book.coverImageUrl} alt="" />
+                      ) : (
+                        <span className="mini-cover" />
+                      )}
+                      <span>
+                        <strong>{book.title}</strong>
+                        <small>{book.author}</small>
+                      </span>
+                    </Link>
+                  </td>
+                  <td>{book.category}</td>
+                  <td>
+                    {book.availableCopies} / {book.totalCopies}
+                  </td>
+                  <td>
+                    <StatusBadge availableCopies={book.availableCopies} compact />
+                  </td>
+                  <td className="table-actions">
+                    <Link to={`/admin/books/${book.id}/edit`} className="icon-btn" aria-label="Edit">
+                      <Pencil size={16} />
+                    </Link>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      aria-label="Delete"
+                      onClick={() => setPendingDelete(book)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={`Delete “${pendingDelete?.title}”?`}
+        body="This cannot be undone. Deletion is blocked if any copy is still on loan."
+        confirmLabel="Delete book"
+        danger
+        busy={busy}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={handleDelete}
+      />
+    </div>
+  );
+}

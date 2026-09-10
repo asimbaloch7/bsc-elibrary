@@ -1,0 +1,157 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { formatDate } from '../lib/dates';
+import { deleteBook, subscribeToBook } from '../services/books';
+import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } from '../services/borrows';
+
+export function BookDetails() {
+  const { bookId } = useParams();
+  const { isAdmin } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [book, setBook] = useState(null);
+  const [borrows, setBorrows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const unsubBook = subscribeToBook(bookId, (nextBook) => {
+      setBook(nextBook);
+      setLoading(false);
+    });
+    const unsubBorrows = subscribeToBookBorrows(bookId, setBorrows);
+    return () => {
+      unsubBook();
+      unsubBorrows();
+    };
+  }, [bookId]);
+
+  const activeBorrows = useMemo(
+    () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
+    [borrows],
+  );
+
+  async function handleDelete() {
+    setBusy(true);
+    try {
+      const hasActive = await bookHasActiveBorrows(bookId);
+      if (hasActive) {
+        toast.error('This title still has copies on loan. Mark them returned before deleting.');
+        setConfirmOpen(false);
+        return;
+      }
+      await deleteBook(bookId);
+      toast.success('Book removed from the catalog.');
+      navigate(isAdmin ? '/admin/books' : '/');
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) return <LoadingSpinner label="Opening this title…" />;
+  if (!book) {
+    return (
+      <div className="page">
+        <p className="banner banner-error">That book is not in the catalog.</p>
+        <Link to="/" className="btn btn-ghost">
+          Back to catalog
+        </Link>
+      </div>
+    );
+  }
+
+  const allAvailable = Number(book.availableCopies) === Number(book.totalCopies);
+
+  return (
+    <div className="page">
+      <Link to="/" className="back-link">
+        <ArrowLeft size={16} /> Back to catalog
+      </Link>
+
+      <article className="detail-grid">
+        <div className="detail-cover">
+          {book.coverImageUrl ? (
+            <img src={book.coverImageUrl} alt={`${book.title} cover`} />
+          ) : (
+            <div className="cover-fallback tall">
+              <BookMarked size={48} />
+            </div>
+          )}
+        </div>
+
+        <div className="detail-body">
+          <p className="eyebrow">{book.category}</p>
+          <h1>{book.title}</h1>
+          <p className="lead">by {book.author}</p>
+          {book.isbn && <p className="muted">ISBN {book.isbn}</p>}
+          <div className="chip-row">
+            {allAvailable ? (
+              <StatusBadge status="available" />
+            ) : (
+              <StatusBadge availableCopies={book.availableCopies} />
+            )}
+            <span className="chip">
+              {book.availableCopies} of {book.totalCopies} copies on the shelf
+            </span>
+          </div>
+          <p className="description">{book.description || 'No description yet.'}</p>
+
+          {isAdmin && (
+            <div className="action-row">
+              <Link to={`/admin/issue?bookId=${book.id}`} className="btn btn-primary">
+                <UserPlus size={16} /> Issue this book
+              </Link>
+              <Link to={`/admin/books/${book.id}/edit`} className="btn btn-ghost">
+                <Pencil size={16} /> Edit
+              </Link>
+              <button type="button" className="btn btn-danger" onClick={() => setConfirmOpen(true)}>
+                <Trash2 size={16} /> Delete
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+
+      <section className="panel">
+        <h2>Currently borrowed copies</h2>
+        {allAvailable ? (
+          <p className="available-note">Available — every copy is on the shelf.</p>
+        ) : activeBorrows.length === 0 ? (
+          <p className="muted">Copies are marked out, but no active borrower names were found.</p>
+        ) : (
+          <ul className="borrower-list">
+            {activeBorrows.map((record) => (
+              <li key={record.id}>
+                <div>
+                  <strong>Borrowed by {record.studentName}</strong>
+                  <p>due back {formatDate(record.dueDate)}</p>
+                </div>
+                <StatusBadge status={record.effectiveStatus} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Delete this book?"
+        body="This removes the title from the catalog. Active borrows must be returned first."
+        confirmLabel="Delete book"
+        danger
+        busy={busy}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={handleDelete}
+      />
+    </div>
+  );
+}

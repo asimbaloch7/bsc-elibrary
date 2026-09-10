@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ImageUpload } from '../components/ImageUpload';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { useToast } from '../context/ToastContext';
+import { uploadImageToCloudinary } from '../lib/cloudinary';
+import { CATEGORIES, isCloudinaryConfigured } from '../lib/config';
+import { createBook, getBook, updateBook } from '../services/books';
+
+const emptyForm = {
+  title: '',
+  author: '',
+  isbn: '',
+  category: CATEGORIES[0],
+  description: '',
+  totalCopies: 1,
+};
+
+export function AdminBookForm() {
+  const { bookId } = useParams();
+  const isEdit = Boolean(bookId);
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [form, setForm] = useState(emptyForm);
+  const [existing, setExisting] = useState(null);
+  const [file, setFile] = useState(null);
+  const [progress, setProgress] = useState(0);
+  const [loading, setLoading] = useState(isEdit);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isEdit) return undefined;
+    let active = true;
+    getBook(bookId).then((book) => {
+      if (!active) return;
+      if (!book) {
+        toast.error('That book was not found.');
+        navigate('/admin/books');
+        return;
+      }
+      setExisting(book);
+      setForm({
+        title: book.title || '',
+        author: book.author || '',
+        isbn: book.isbn || '',
+        category: book.category || CATEGORIES[0],
+        description: book.description || '',
+        totalCopies: book.totalCopies || 1,
+      });
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [bookId, isEdit, navigate, toast]);
+
+  function update(field) {
+    return (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!isEdit && !file) {
+      toast.error('Please add a cover image.');
+      return;
+    }
+    if (!isCloudinaryConfigured() && file) {
+      toast.error('Cloudinary is not configured, so the cover cannot be uploaded.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      let coverImageUrl = existing?.coverImageUrl || '';
+      let coverImagePublicId = existing?.coverImagePublicId || '';
+
+      if (file) {
+        const uploaded = await uploadImageToCloudinary(file, setProgress);
+        coverImageUrl = uploaded.url;
+        coverImagePublicId = uploaded.publicId;
+      }
+
+      const payload = {
+        ...form,
+        totalCopies: Number(form.totalCopies),
+        coverImageUrl,
+        coverImagePublicId,
+      };
+
+      if (isEdit) {
+        await updateBook(bookId, payload, existing);
+        toast.success('Book updated.');
+      } else {
+        const id = await createBook(payload);
+        toast.success('Book added to the catalog.');
+        navigate(`/books/${id}`);
+        return;
+      }
+      navigate(`/books/${bookId}`);
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setBusy(false);
+      setProgress(0);
+    }
+  }
+
+  if (loading) return <LoadingSpinner label="Loading book…" />;
+
+  return (
+    <div className="page narrow">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Admin</p>
+          <h1>{isEdit ? 'Update book' : 'Add a book'}</h1>
+          <p className="muted">
+            {isEdit
+              ? 'If you increase total copies, available copies rise by the same amount. Decreasing total copies cannot go below copies currently on loan.'
+              : 'Available copies start equal to the total copies you enter.'}
+          </p>
+        </div>
+      </header>
+
+      <form className="panel form-grid" onSubmit={handleSubmit}>
+        <ImageUpload
+          file={file}
+          previewUrl={existing?.coverImageUrl}
+          onFileChange={setFile}
+          progress={progress}
+          disabled={busy}
+        />
+
+        <label>
+          Title
+          <input required value={form.title} onChange={update('title')} />
+        </label>
+        <label>
+          Author
+          <input required value={form.author} onChange={update('author')} />
+        </label>
+        <label>
+          ISBN
+          <input value={form.isbn} onChange={update('isbn')} />
+        </label>
+        <label>
+          Category
+          <select value={form.category} onChange={update('category')}>
+            {CATEGORIES.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Total copies
+          <input
+            type="number"
+            min={1}
+            required
+            value={form.totalCopies}
+            onChange={update('totalCopies')}
+          />
+        </label>
+        <label className="full">
+          Description
+          <textarea rows={5} value={form.description} onChange={update('description')} />
+        </label>
+
+        <div className="form-actions full">
+          <Link to="/admin/books" className="btn btn-ghost">
+            Cancel
+          </Link>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add book'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

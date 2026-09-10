@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { SearchBar } from '../components/SearchBar';
+import { useToast } from '../context/ToastContext';
+import { LOAN_PERIOD_DAYS } from '../lib/config';
+import { matchesBookSearch, subscribeToBooks } from '../services/books';
+import { getLoanPeriodDays, issueBook } from '../services/borrows';
+import { getStudents } from '../services/users';
+
+export function AdminIssue() {
+  const toast = useToast();
+  const [params] = useSearchParams();
+  const [books, setBooks] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [bookSearch, setBookSearch] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeToBooks((next) => {
+      setBooks(next);
+      setLoading(false);
+    });
+    getStudents().then(setStudents).catch((error) => toast.error(error.message));
+    getLoanPeriodDays().then(setLoanPeriod);
+    return unsub;
+  }, [toast]);
+
+  const filteredBooks = useMemo(
+    () => books.filter((book) => matchesBookSearch(book, bookSearch)),
+    [books, bookSearch],
+  );
+  const filteredStudents = useMemo(() => {
+    const term = studentSearch.trim().toLowerCase();
+    return students.filter((student) => {
+      if (!term) return true;
+      return `${student.name} ${student.email}`.toLowerCase().includes(term);
+    });
+  }, [students, studentSearch]);
+
+  const selectedBook = books.find((book) => book.id === selectedBookId);
+  const selectedStudent = students.find((student) => student.id === selectedStudentId);
+
+  async function handleIssue(event) {
+    event.preventDefault();
+    if (!selectedBook || !selectedStudent) {
+      toast.error('Choose both a book and a student.');
+      return;
+    }
+    if (Number(selectedBook.availableCopies) < 1) {
+      toast.error('No copies of this book are available.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await issueBook({
+        book: selectedBook,
+        student: selectedStudent,
+        loanPeriodDays: loanPeriod,
+      });
+      toast.success(`Issued “${selectedBook.title}” to ${selectedStudent.name}.`);
+      setSelectedStudentId('');
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) return <LoadingSpinner label="Loading issue desk…" />;
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Admin</p>
+          <h1>Issue a book</h1>
+          <p className="muted">
+            Loan period is {loanPeriod} days. Available copies drop by one as soon as you issue.
+          </p>
+        </div>
+      </header>
+
+      <form className="issue-grid" onSubmit={handleIssue}>
+        <section className="panel">
+          <h2>Choose a book</h2>
+          <SearchBar value={bookSearch} onChange={setBookSearch} placeholder="Search books" />
+          <div className="choice-list">
+            {filteredBooks.map((book) => (
+              <label key={book.id} className={`choice ${selectedBookId === book.id ? 'is-selected' : ''}`}>
+                <input
+                  type="radio"
+                  name="book"
+                  checked={selectedBookId === book.id}
+                  onChange={() => setSelectedBookId(book.id)}
+                />
+                <span>
+                  <strong>{book.title}</strong>
+                  <small>
+                    {book.author} · {book.availableCopies} available
+                  </small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel">
+          <h2>Choose a student</h2>
+          <SearchBar
+            value={studentSearch}
+            onChange={setStudentSearch}
+            placeholder="Type a student name or email"
+          />
+          <div className="choice-list">
+            {filteredStudents.length === 0 ? (
+              <p className="muted">No students match that name yet.</p>
+            ) : (
+              filteredStudents.map((student) => (
+                <label
+                  key={student.id}
+                  className={`choice ${selectedStudentId === student.id ? 'is-selected' : ''}`}
+                >
+                  <input
+                    type="radio"
+                    name="student"
+                    checked={selectedStudentId === student.id}
+                    onChange={() => setSelectedStudentId(student.id)}
+                  />
+                  <span>
+                    <strong>{student.name}</strong>
+                    <small>{student.email}</small>
+                  </span>
+                </label>
+              ))
+            )}
+          </div>
+        </section>
+
+        <div className="issue-summary panel">
+          <p>
+            <strong>Book:</strong> {selectedBook?.title || 'Not selected'}
+          </p>
+          <p>
+            <strong>Student:</strong> {selectedStudent?.name || 'Not selected'}
+          </p>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || !selectedBook || !selectedStudent}
+          >
+            {busy ? 'Issuing…' : 'Issue book'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

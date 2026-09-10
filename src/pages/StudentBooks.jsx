@@ -1,0 +1,113 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { EmptyState } from '../components/EmptyState';
+import { LoadingSpinner } from '../components/LoadingSpinner';
+import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
+import { daysUntil, formatDate } from '../lib/dates';
+import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
+
+export function StudentBooks() {
+  const { user } = useAuth();
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    const unsubscribe = subscribeToStudentBorrows(user.uid, (next) => {
+      setRecords(next);
+      setLoading(false);
+    });
+    return unsubscribe;
+  }, [user]);
+
+  const { current, history } = useMemo(() => {
+    const withStatus = withEffectiveStatus(records);
+    return {
+      current: withStatus.filter((record) => record.effectiveStatus !== 'returned'),
+      history: withStatus.filter((record) => record.effectiveStatus === 'returned'),
+    };
+  }, [records]);
+
+  if (loading) return <LoadingSpinner label="Loading your shelf…" />;
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">My Books</p>
+          <h1>Your borrowed titles</h1>
+          <p className="muted">Due dates are counted from the day the librarian issued the book.</p>
+        </div>
+      </header>
+
+      <section className="panel">
+        <h2>Currently borrowed</h2>
+        {current.length === 0 ? (
+          <EmptyState
+            title="Nothing on loan right now"
+            body="When a librarian issues you a book, it will show up here with the due date."
+            action={
+              <Link to="/" className="btn btn-primary">
+                Browse the catalog
+              </Link>
+            }
+          />
+        ) : (
+          <div className="record-list">
+            {current.map((record) => {
+              const remaining = daysUntil(record.dueDate);
+              return (
+                <article key={record.id} className="record-card">
+                  <div>
+                    <Link to={`/books/${record.bookId}`}>
+                      <h3>{record.bookTitle}</h3>
+                    </Link>
+                    <p>Borrowed {formatDate(record.borrowDate)}</p>
+                    <p>
+                      Due {formatDate(record.dueDate)}
+                      {record.effectiveStatus !== 'overdue' && remaining >= 0
+                        ? ` · ${remaining} day${remaining === 1 ? '' : 's'} left`
+                        : ''}
+                    </p>
+                  </div>
+                  <StatusBadge status={record.effectiveStatus} />
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Borrow history</h2>
+        {history.length === 0 ? (
+          <p className="muted">Returned books will appear here with both dates.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Book</th>
+                  <th>Borrowed</th>
+                  <th>Returned</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((record) => (
+                  <tr key={record.id}>
+                    <td>
+                      <Link to={`/books/${record.bookId}`}>{record.bookTitle}</Link>
+                    </td>
+                    <td>{formatDate(record.borrowDate)}</td>
+                    <td>{formatDate(record.returnDate)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

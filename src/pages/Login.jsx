@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { friendlyAuthError } from '../lib/authErrors';
+import logo from '../assets/logo.png';
+
+export function Login() {
+  const { login, configured } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const profile = await login(form.email, form.password);
+      const fallback = profile.role === 'admin' ? '/admin/books' : '/';
+      navigate(location.state?.from?.pathname || fallback, { replace: true });
+    } catch (err) {
+      const message = friendlyAuthError(err);
+      setError(message);
+      toast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-screen">
+      <section className="auth-hero">
+        <img src={logo} alt="Baloch Students Council Peshawar" className="auth-logo" />
+        <h1>BSC-Peshawar</h1>
+        <p className="tagline">Student E-Library</p>
+        <p className="muted">
+          Borrow a book, keep track of the due date, and bring it back for the next student.
+          No payments. No fines. Just the library.
+        </p>
+      </section>
+
+      <form className="auth-card" onSubmit={handleSubmit}>
+        <h2>Sign in</h2>
+        {!configured && (
+          <p className="banner banner-warn">
+            Firebase environment variables are missing. Add them to <code>.env</code> before
+            signing in. See the README for the setup steps.
+          </p>
+        )}
+        {error && <p className="banner banner-error">{error}</p>}
+        <label>
+          Email
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={form.email}
+            onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+          />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={form.password}
+            onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
+          />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
+          {busy ? 'Signing in…' : 'Enter the library'}
+        </button>
+        <p className="auth-switch">
+          New student? <Link to="/register">Create an account</Link>
+        </p>
+      </form>
+    </div>
+  );
+}
