@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null; }
+  function self(uid) { return signed() && request.auth.uid == uid; }
+  function myPath() { return /databases/$(database)/documents/v2_users/$(request.auth.uid); }
+  function active() { return signed() && request.auth.token.email_verified == true && exists(myPath()) && get(myPath()).data.status == 'active'; }
+  function staff() { return active() && get(myPath()).data.role in ['admin','secretary']; }
+  function admin() { return active() && get(myPath()).data.role == 'admin'; }
+  function owned() { return active() && resource.data.studentId == request.auth.uid; }
+  function ownerKey(key) { return active() && key.matches(request.auth.uid + '_.*'); }
+  function creatingOwn() { return active() && request.resource.data.studentId == request.auth.uid; }
+  function stringMax(v,n) { return v is string && v.size() <= n; }
+  function validProfile(d) { return stringMax(d.name,100) && d.name.size() > 0 && stringMax(d.university,150) && stringMax(d.department,150) && stringMax(d.phone,40); }
+  function validBook(d) { return d.total is int && d.available is int && d.total >= 0 && d.total <= 10000 && d.available >= 0 && d.available <= d.total && stringMax(d.title,200) && d.title.size()>0 && stringMax(d.author,150) && d.author.size()>0 && stringMax(d.searchTitle,200) && stringMax(d.category,100) && stringMax(d.description,2000) && d.archived is bool && d.hasCover is bool; }
+  function bookExists(b) { return exists(/databases/$(database)/documents/v2_books/$(b)); }
+  function availableTitle(b) { return bookExists(b) && get(/databases/$(database)/documents/v2_books/$(b)).data.archived == false; }
+  function ownLoan(l) { return active() && exists(/databases/$(database)/documents/v2_loans/$(l)) && get(/databases/$(database)/documents/v2_loans/$(l)).data.studentId == request.auth.uid; }
+  match /v2_users/{uid} {
+   allow get: if self(uid) || staff();
+   allow list: if staff();
+   allow create: if self(uid) && request.resource.data.keys().hasOnly(['name','email','role','status','createdAt','university','department','phone']) && request.resource.data.role == 'student' && request.resource.data.status == 'active' && request.resource.data.email == request.auth.token.email && validProfile(request.resource.data);
+   allow update: if (active() && self(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','university','department','phone']) && validProfile(request.resource.data)) || (admin() && !self(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','status']) && request.resource.data.role in ['student','secretary','admin'] && request.resource.data.status in ['active','inactive','suspended']);
+   allow delete: if false;
+  }
+  match /v2_books/{book} { allow read: if active(); allow create,update: if staff() && validBook(request.resource.data); allow delete: if false; }
+  match /v2_covers/{book} { allow read: if active(); allow create,update: if staff() && request.resource.data.keys().hasOnly(['data']) && stringMax(request.resource.data.data,160000) && request.resource.data.data.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'); allow delete: if false; }
+  match /v2_categories/{category} { allow read: if active(); allow create,update: if staff() && request.resource.data.keys().hasOnly(['name','archived']) && stringMax(request.resource.data.name,100) && request.resource.data.archived is bool; allow delete: if false; }
+  match /v2_loans/{loan} { allow read: if staff() || owned(); allow create,update: if staff(); allow delete: if false; }
+  match /v2_locks/{key} { allow get: if staff() || ownerKey(key); allow list: if staff(); allow create,update,delete: if staff(); }
+  match /v2_requests/{key} {
+   allow get: if staff() || ownerKey(key);
+   allow list: if staff() || owned();
+   function validRequest() { let d=request.resource.data; return creatingOwn() && key == request.auth.uid + '_' + d.bookId && d.keys().hasOnly(['studentId','studentName','bookId','bookTitle','status','createdAt']) && d.status == 'pending' && availableTitle(d.bookId) && !exists(/databases/$(database)/documents/v2_locks/$(key)) && d.studentName == get(myPath()).data.name && d.bookTitle == get(/databases/$(database)/documents/v2_books/$(d.bookId)).data.title && stringMax(d.createdAt,30); }
+   allow create: if validRequest();
+   allow update: if (staff() && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt'])) || (owned() && resource.data.status == 'pending' && request.resource.data.status == 'cancelled' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt'])) || (owned() && resource.data.status != 'pending' && validRequest());
+   allow delete: if false;
+  }
+  match /v2_progress/{loan} {
+   allow get: if staff() || ownLoan(loan);
+   allow list: if staff() || owned();
+   function validProgress() { let d=request.resource.data; let l=get(/databases/$(database)/documents/v2_loans/$(loan)).data; return ownLoan(loan) && creatingOwn() && d.keys().hasOnly(['studentId','studentName','loanId','bookId','bookTitle','percent','notes','updatedAt','completedAt']) && d.loanId == loan && d.bookId == l.bookId && d.bookTitle == l.bookTitle && d.studentName == get(myPath()).data.name && d.percent is int && d.percent >= 0 && d.percent <= 100 && stringMax(d.notes,1000) && stringMax(d.updatedAt,30) && ((d.percent == 100 && stringMax(d.completedAt,30)) || (d.percent < 100 && d.completedAt == null)); }
+   allow create,update: if validProgress(); allow delete: if false;
+  }
+  match /v2_wishlists/{key} { allow get: if ownerKey(key); allow list: if owned(); allow create: if creatingOwn() && key == request.auth.uid + '_' + request.resource.data.bookId && request.resource.data.keys().hasOnly(['studentId','bookId','createdAt']) && availableTitle(request.resource.data.bookId); allow delete: if owned(); allow update: if false; }
+  match /v2_reviews/{key} { allow read: if active(); allow create,update: if creatingOwn() && key == request.auth.uid + '_' + request.resource.data.bookId && request.resource.data.keys().hasOnly(['studentId','bookId','rating','body','createdAt']) && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5 && stringMax(request.resource.data.body,500) && availableTitle(request.resource.data.bookId); allow delete: if owned() || staff(); }
+  match /v2_suggestions/{suggestion} { allow get,list: if staff() || owned(); allow create: if creatingOwn() && request.resource.data.keys().hasOnly(['studentId','title','author','reason','status','createdAt']) && request.resource.data.status == 'pending' && stringMax(request.resource.data.title,200) && stringMax(request.resource.data.author,150) && stringMax(request.resource.data.reason,500); allow update: if staff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'reviewed'; allow delete: if false; }
+  match /v2_announcements/{item} { allow read: if active(); allow write: if staff(); }
+  match /v2_donations/{item} { allow read,create: if staff(); allow update,delete: if false; }
+  match /v2_audit/{item} { allow read: if staff(); allow create: if staff() && request.resource.data.actorId == request.auth.uid; allow update,delete: if false; }
+ }
+}
