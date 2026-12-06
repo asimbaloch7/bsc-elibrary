@@ -4,6 +4,9 @@ Automated Node logic tests passed. The following are manual/emulator acceptance 
 
 | Area | Test | Expected |
 |---|---|---|
+| Auth | Open root URL in a private browser or append ?demo=1 to live deployment | Sign-in page only; no demo, catalog or records before authentication |
+| Auth | Attempt Firestore book, cover and category reads without a user | Denied by deployed rules |
+| Auth | Sign out after browsing | Sign-in page immediately replaces protected content |
 | Auth | Register via email/password | New `v2_users/{uid}` role student; verification required |
 | Auth | Google first sign-in | Student profile created; no admin permission |
 | Auth | Password reset, re-login, repeated Google login | Existing profile retained, no duplicate UID profile |

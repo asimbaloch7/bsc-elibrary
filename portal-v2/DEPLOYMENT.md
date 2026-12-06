@@ -4,9 +4,9 @@
 
 Create a new Firebase project (Spark) for staging. Do not deploy the supplied rules into your existing project's live database as-is: these rules are default-deny for any collection outside the `v2_` namespace, so that would break the existing app. Use the new project until a migration and compatibility review is complete.
 
-1. Firebase Console → Project settings → General → Add app → Web. Copy the Firebase web config values into `public/config.js`. The web config is public, unlike service account credentials. Never commit admin credentials, private keys or tokens.
+1. Firebase Console → Project settings → General → Add app → Web. Copy the Firebase web config values into `portal-v2/.env.local` (start with `.env.example`); set the same named Cloudflare Pages build variables for the deployed environment. The web config is public, unlike service account credentials. Never commit admin credentials, private keys or tokens.
 2. Build → Authentication → Sign-in method: enable Email/Password and Google. Choose an appropriate support email for Google. Use one account per email, enable email enumeration protection and set a strong password policy. In Settings → Authorized domains add your Pages project hostname, `bsc-library.balochcoder.com`, and `localhost` for staging only. Set up your consent screen if required by your project. Test Google popups on desktop and mobile. If browser popup restrictions interfere, use the email/password route or add a properly tested redirect flow.
-3. Build → Firestore Database: create the database in production mode. Select a suitable region before creation (location cannot easily be changed). Keep billing off if required. Set the web config's `authDomain` to the Firebase-provided domain.
+3. Build → Firestore Database: create the database in production mode. Select a suitable region before creation (location cannot easily be changed). Keep billing off if required. Set `VITE_FIREBASE_AUTH_DOMAIN` to the Firebase-provided hostname.
 4. Deploy rules and indexes from this folder. Install the Firebase CLI if not available (`npm install -g firebase-tools`), then:
 
 ```sh
@@ -31,40 +31,15 @@ The static build copies `public` to `dist` and has no runtime Cloudflare Functio
 - Build output directory: `dist`.
 - Environment: Node.js 22 or later.
 
-You can alternatively run `npm run build` and upload the contents of `dist/` through Pages Direct Upload, if you do not want Git integration. Rebuild after entering Firebase web config. The included `dist` has blank configuration until you rebuild. Test on the `pages.dev` staging URL before attaching the production hostname.
+You can alternatively run `npm run build` and upload the contents of `dist/` through Pages Direct Upload, if you do not want Git integration. Rebuild after entering Firebase web config. Normal builds fail if required web configuration is missing, and exclude the demo adapter. Cloudflare must use `npm run build`, not `npm run demo`. Test on the `pages.dev` staging URL before attaching the production hostname.
 
 ## 3. Custom subdomain
 
 In Cloudflare Pages → project → Custom domains → Set up a custom domain → enter `bsc-library.balochcoder.com`. Follow the DNS instructions presented by Cloudflare; if the DNS zone is hosted elsewhere, use the exact CNAME target supplied by Cloudflare, commonly your project's `pages.dev` hostname. Do not replace or delete unrelated DNS records. Confirm TLS issuance and add the hostname to Firebase Authentication's Authorized domains. Keep the old Vercel deployment untouched until cutover succeeds.
 
-## 4. Safe Git branch strategy for the existing repository
+## 4. Existing Git branch
 
-The original repository could not be cloned in this environment. The new source is independent. Review it locally and put it in `portal-v2/` on a feature branch. This approach leaves legacy files intact; it does not merge the React UI or migrate data. Example from a clean checkout:
-
-```sh
-git clone https://github.com/asimbaloch7/bsc-elibrary.git
-cd bsc-elibrary
-git switch main
-git pull --ff-only origin main
-git switch -c feature/complete-library-portal
-```
-
-Extract the ZIP's `bsc-library-v2` directory into the checkout and rename that directory to `portal-v2`. If `portal-v2` already exists, stop and review it instead of overwriting. Then:
-
-```sh
-cd portal-v2
-npm test
-npm run build
-cd ..
-git status
-git add portal-v2
-git diff --cached --stat
-git diff --cached
-git commit -m "feat: add BSC library v2 portal and Cloudflare deployment"
-git push -u origin feature/complete-library-portal
-```
-
-Open a pull request and deploy a preview using root directory `portal-v2`. Do not merge or redirect the live domain until Firebase acceptance tests and data migration are complete. Git credentials and Cloudflare access are required to execute the remote operations; this package has not performed them.
+The complete portal is committed under `portal-v2/` on `feature/complete-library-portal`. Pull the branch, configure a separate Firebase project and run the acceptance tests before merging. Cloudflare Pages should use `portal-v2` as its root, `npm run build` as its build command and `dist` as output. Keep production on main and use the feature branch for preview until ready. See [REAL-AUTH.md](REAL-AUTH.md).
 
 ## 5. Migration and backups
 

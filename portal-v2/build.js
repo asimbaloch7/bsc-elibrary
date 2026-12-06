@@ -1,2 +1,12 @@
-import {cpSync,rmSync,mkdirSync} from 'node:fs';
-rmSync('dist',{recursive:true,force:true}); mkdirSync('dist'); cpSync('public','dist',{recursive:true}); console.log('Static site built in dist/');
+import {cpSync,rmSync,mkdirSync,writeFileSync,existsSync} from 'node:fs';
+import {readFirebaseConfig,generatedConfig} from './build-config.js';
+const demo=process.argv.includes('--demo');
+if(demo&&process.env.CF_PAGES==='1')throw Error('Demo builds are forbidden on Cloudflare Pages.');
+if(existsSync('.env.local'))process.loadEnvFile('.env.local');
+const config=demo?{}:readFirebaseConfig(process.env);
+rmSync('dist',{recursive:true,force:true});
+mkdirSync('dist');
+cpSync('public','dist',{recursive:true});
+if(!demo)rmSync('dist/demo-adapter.js',{force:true});
+writeFileSync('dist/config.js',generatedConfig(config,demo),'utf8');
+console.log(demo?'Local demo built in dist/':'Live Firebase site built in dist/');

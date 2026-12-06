@@ -2,17 +2,16 @@
 
 A standalone implementation of a mobile-first physical library management portal for Baloch Students Council. The source is designed to run on Cloudflare Pages with Firebase Authentication and Cloud Firestore (Spark plan). No paid functions, image-hosting service or framework build dependencies are required. This is a new implementation, not an inspected checkout or a merged patch of the original `asimbaloch7/bsc-elibrary` repository. All example records are fictional.
 
-## Quick start — local demonstration
+## Quick start — real Firebase authentication
 
-Prerequisites: Node.js 22+ and Python 3 for the local static server. Open a terminal in this folder:
+Use Node.js 22 or later. Read [REAL-AUTH.md](REAL-AUTH.md) for Firebase setup. Copy `.env.example` to `.env.local`, fill the public Firebase web settings, enable Email/Password and Google in Firebase and deploy the Firestore rules/indexes to the intended **separate staging project**. Then run:
 
 ```sh
 npm test
-npm run build
 npm run dev
 ```
 
-Open `http://localhost:8080/?demo=1`. Choose Administrator or Student. Both share fictional demo records within that browser's localStorage. Sign out and switch accounts to exercise circulation. Demo mode is NOT an authentication system, NOT a shared database, and must never hold real member information. To reset demo data, clear site data for the demo origin. The app uses a Firebase SDK downloaded by the browser from Google's official CDN only when a live Firebase config is supplied. No npm install is needed to run the included build or unit tests.
+Open http://localhost:8080/. The entry page is sign-in; verified students land in the catalog. There is no public catalog or demo in the production build. For an explicitly isolated local demonstration only, use `npm run demo` and open the same local URL. Restart the server after changing source or environment configuration. No npm dependencies are required.
 
 ## Feature implementation
 
@@ -42,7 +41,7 @@ public/                 Static deployable website
 firestore.rules         Database access rules
 firestore.indexes.json  Query indexes, cover index exemption
 firebase.json           Firebase CLI settings
-build.js                Copies public/ to dist/
+build.js                Builds live site from environment configuration
 tests/                  Node tests
 DEPLOYMENT.md           Setup and release instructions
 ACCEPTANCE.md           Required production acceptance checks
@@ -50,8 +49,8 @@ ACCEPTANCE.md           Required production acceptance checks
 
 ## Verification status and limits
 
-`npm test`: 12 tests passed, covering business logic and the local persistence adapter. `npm run build`: successful. `node --check` passed for the JavaScript files. Browser automation could not navigate to the test application due to environment restrictions; visual rendering, mobile camera hardware, real Google authentication, Firestore rules compilation/emulator behavior, security headers in a deployed site and live Firebase integration have NOT been verified. Do not call this production-ready until the acceptance checklist passes.
+The original package passed 12 logic tests. Run `npm test` for the additional authentication and configuration tests. A production build now requires Firebase web configuration. Browser automation could not navigate to the test application due to environment restrictions; visual rendering, mobile camera hardware, real Google authentication, Firestore rules compilation/emulator behavior, security headers in a deployed site and live Firebase integration have NOT been verified. Do not call this production-ready until the acceptance checklist passes.
 
 This project deliberately uses a lightweight static JavaScript architecture instead of the original React/Vite project, which could not be cloned or inspected. It uses distinct `v2_` collections; do not apply these rules to an existing live Firestore project without a review and migration plan. No current users or real records were migrated or accessed. Do not replace the existing application or main branch without testing.
 
-The current model tracks inventory by quantity (not individual copy barcodes). Search is a prefix query, not full text. The current data model uses ISO timestamps from the client clock; operational writes are trusted staff actions, but reading progress is student-reported and editable, so historical completion figures may change. For immutable audited timestamps and scheduled reporting at larger scale, add a trusted service/event ledger with server-side timestamps. Staff are trusted to administer the database; rules restrict ordinary students but are not a defense against malicious authorized staff deliberately tampering with loan or inventory fields. Audit records are append-only for clients, but not a compliance-grade ledger. The app has no notification email/push background jobs, account merge workflow, automatic reservation queue, individual-copy IDs, bulk CSV import, digital card, leaderboard, reading goals, or licensed ebook hosting. Those remain future enhancements. No custom domain or provider account was configured, and no GitHub remote branch was created or pushed.
+The current model tracks inventory by quantity (not individual copy barcodes). Search is a prefix query, not full text. The current data model uses ISO timestamps from the client clock; operational writes are trusted staff actions, but reading progress is student-reported and editable, so historical completion figures may change. For immutable audited timestamps and scheduled reporting at larger scale, add a trusted service/event ledger with server-side timestamps. Staff are trusted to administer the database; rules restrict ordinary students but are not a defense against malicious authorized staff deliberately tampering with loan or inventory fields. Audit records are append-only for clients, but not a compliance-grade ledger. The app has no notification email/push background jobs, account merge workflow, automatic reservation queue, individual-copy IDs, bulk CSV import, digital card, leaderboard, reading goals, or licensed ebook hosting. Those remain future enhancements. The feature branch contains the source. No custom domain or provider account has been configured by this repository.

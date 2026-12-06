@@ -1,3 +1,4 @@
-// Firebase web configuration is public, not a service-account secret.
-export const firebaseConfig = {apiKey:'',authDomain:'',projectId:'',appId:'',messagingSenderId:''};
+// Source placeholder. build.js creates dist/config.js from approved public Firebase web settings.
+export const firebaseConfig = {};
 export const libraryName = 'BSC E-Library';
+export const demoEnabled = false;

@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {accessState,ensureProfile,isLocalDemo,authErrorMessage} from '../public/auth.js';
+import {readFirebaseConfig,generatedConfig} from '../build-config.js';
+const user={uid:'u1',email:'student@example.test',displayName:'Student',emailVerified:true};
+function store(initial=null){let profile=initial,writes=0;return {get:async()=>profile,transaction:async fn=>fn({get:async()=>profile,set:(c,id,value)=>{writes++;profile={...value,id};}}),writes:()=>writes};}
+test('guest and unverified user cannot open catalog',()=>{assert.equal(accessState(null,null),'signed-out');assert.equal(accessState({...user,emailVerified:false},{id:user.uid,role:'student',status:'active'}),'verify');});
+test('verified active member only, suspended and mismatched profiles blocked',()=>{assert.equal(accessState(user,{id:user.uid,role:'student',status:'active'}),'allowed');assert.equal(accessState(user,{id:user.uid,role:'student',status:'suspended'}),'inactive');assert.equal(accessState(user,{id:'other',role:'student',status:'active'}),'signed-out');});
+test('first Google or password registration creates a student, repeat login does not duplicate',async()=>{const db=store();const first=await ensureProfile(db,user);assert.equal(first.role,'student');assert.equal(first.email,user.email);assert.deepEqual(await ensureProfile(db,user),first);assert.equal(db.writes(),1);});
+test('existing promoted account is preserved on subsequent login',async()=>{const db=store({id:user.uid,role:'admin',status:'active'});assert.equal((await ensureProfile(db,user)).role,'admin');assert.equal(db.writes(),0);});
+test('profile rejects missing email and respects 100-character rule',async()=>{await assert.rejects(ensureProfile(store(),{uid:'u'}),/valid email/);assert.equal((await ensureProfile(store(),{...user,displayName:'x'.repeat(200)})).name.length,100);});
+test('demo only permitted by explicit local build, never on deployed domain',()=>{assert.equal(isLocalDemo(false,'localhost'),false);assert.equal(isLocalDemo(true,'bsc-library.balochcoder.com'),false);assert.equal(isLocalDemo(true,'localhost'),true);});
+test('production build requires real configuration and only includes allowed public values',()=>{assert.throws(()=>readFirebaseConfig({}),/Missing Firebase settings/);const c=readFirebaseConfig({VITE_FIREBASE_API_KEY:'fixture',VITE_FIREBASE_AUTH_DOMAIN:'example.firebaseapp.com',VITE_FIREBASE_PROJECT_ID:'example',VITE_FIREBASE_APP_ID:'fixture',SECRET_TOKEN:'never-include'});assert.equal(c.authDomain,'example.firebaseapp.com');assert.equal(c.SECRET_TOKEN,undefined);assert.match(generatedConfig(c),/demoEnabled = false/);assert.doesNotMatch(generatedConfig(c),/never-include/);});
+test('Google popup errors provide useful instructions',()=>assert.match(authErrorMessage({code:'auth/popup-blocked'}),/Allow pop-ups/));
