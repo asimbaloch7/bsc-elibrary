@@ -25,3 +25,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Retired local demo; production application lives at repository root.
+/portal-v2/
