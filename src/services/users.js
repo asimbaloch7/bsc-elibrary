@@ -1,8 +1,22 @@
-import {collection,doc,getDoc,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocFromServer,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot} from 'firebase/firestore';
 import {db} from '../lib/firebase';
+import {profileStageError} from '../lib/profileBootstrap.js';
 export function mapDoc(s){return {...s.data(),id:s.id};}
 export async function getUserProfile(uid){const s=await getDoc(doc(db,'users',uid));return s.exists()?mapDoc(s):null;}
-export async function createStudentProfile({uid,name,email}){if(!uid||!email)throw Error('A valid email account is required.');const ref=doc(db,'users',uid);await runTransaction(db,async tx=>{if((await tx.get(ref)).exists())return;tx.set(ref,{name:(String(name||'').trim()||'New student').slice(0,100),email,role:'student',status:'active',createdAt:serverTimestamp()});});return getUserProfile(uid);}
+export async function createStudentProfile({uid,name,email}){
+  if(!uid||!email)throw Error('A valid email account is required.');
+  const ref=doc(db,'users',uid);
+  let existing;
+  try{existing=await getDocFromServer(ref);}catch(err){throw profileStageError('profile-read',err);}
+  if(existing.exists())return mapDoc(existing);
+  try{
+    await runTransaction(db,async tx=>{
+      if((await tx.get(ref)).exists())return;
+      tx.set(ref,{name:(String(name||'').trim()||'New student').slice(0,100),email,role:'student',status:'active',createdAt:serverTimestamp()});
+    });
+  }catch(err){throw profileStageError('profile-create',err);}
+  try{const result=await getDocFromServer(ref);if(!result.exists())throw Error('Profile not found after creation.');return mapDoc(result);}catch(err){throw profileStageError('profile-read',err);}
+}
 export function watchProfile(uid,next,error){return onSnapshot(doc(db,'users',uid),s=>next(s.exists()?mapDoc(s):null),error);}
 export async function getMembers(){const s=await getDocs(collection(db,'users'));return s.docs.map(mapDoc).sort((a,b)=>(a.name||'').localeCompare(b.name||''));}
 export async function getStudents(){return (await getMembers()).filter(u=>u.role==='student'&&(u.status||'active')==='active');}
