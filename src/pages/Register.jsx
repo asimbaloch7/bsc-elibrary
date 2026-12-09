@@ -67,7 +67,7 @@ export function Register() {
         <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
           {busy ? 'Creating account…' : 'Create account'}
         </button>
-        <button type="button" className="btn btn-ghost" disabled={busy||!configured} onClick={async()=>{setBusy(true);setError('');try{await google();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}}>Sign up with Google</button>
+        <button type="button" className="btn btn-ghost google-auth" disabled={busy||!configured} onClick={async()=>{setBusy(true);setError('');try{await google();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}}>Sign up with Google</button>
         <p className="auth-switch">
           Already registered? <Link to="/login">Sign in</Link>
         </p>
