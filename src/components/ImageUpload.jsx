@@ -14,6 +14,7 @@ export function ImageUpload({ file, previewUrl, onFileChange, progress = 0, disa
   }, [localPreview]);
 
   function handleFile(nextFile) {
+    if(disabled)return;
     const message = validateImageFile(nextFile);
     setError(message || '');
     if (!message) onFileChange(nextFile);
@@ -43,7 +44,7 @@ export function ImageUpload({ file, previewUrl, onFileChange, progress = 0, disa
           <div className="dropzone-empty">
             <ImagePlus size={28} />
             <strong>Drop a cover image here</strong>
-            <span>JPG, PNG, or WEBP · max 2MB</span>
+            <span>JPG, PNG, or WEBP · max 25 MB</span>
           </div>
         )}
         <label className="btn btn-ghost file-btn">
@@ -58,6 +59,9 @@ export function ImageUpload({ file, previewUrl, onFileChange, progress = 0, disa
               if (nextFile) handleFile(nextFile);
             }}
           />
+        </label>
+        <label className="btn btn-ghost file-btn">Take photo with camera
+          <input type="file" accept="image/*" capture="environment" disabled={disabled} onChange={event=>{const next=event.target.files?.[0];if(next)handleFile(next);}}/>
         </label>
       </div>
       {progress > 0 && progress < 100 && (

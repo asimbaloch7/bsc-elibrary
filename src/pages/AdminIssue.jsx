@@ -16,7 +16,7 @@ export function AdminIssue() {
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
-  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState(params.get('studentId') || '');
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -25,7 +25,7 @@ export function AdminIssue() {
     const unsub = subscribeToBooks((next) => {
       setBooks(next);
       setLoading(false);
-    });
+    },error=>{setLoading(false);toast.error(error.message);});
     getStudents().then(setStudents).catch((error) => toast.error(error.message));
     getLoanPeriodDays().then(setLoanPeriod);
     return unsub;
@@ -144,6 +144,7 @@ export function AdminIssue() {
         </section>
 
         <div className="issue-summary panel">
+          <label>Loan duration (days)<input type="number" min={1} max={365} required value={loanPeriod} onChange={e=>setLoanPeriod(Number(e.target.value))}/></label>
           <p>
             <strong>Book:</strong> {selectedBook?.title || 'Not selected'}
           </p>

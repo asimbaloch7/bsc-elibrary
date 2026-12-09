@@ -26,12 +26,12 @@ export function BookDetails() {
       setBook(nextBook);
       setLoading(false);
     });
-    const unsubBorrows = subscribeToBookBorrows(bookId, setBorrows);
+    const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, setBorrows) : () => {};
     return () => {
       unsubBook();
       unsubBorrows();
     };
-  }, [bookId]);
+  }, [bookId, isAdmin]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
@@ -121,7 +121,7 @@ export function BookDetails() {
         </div>
       </article>
 
-      <section className="panel">
+      {isAdmin && <section className="panel">
         <h2>Currently borrowed copies</h2>
         {allAvailable ? (
           <p className="available-note">Available — every copy is on the shelf.</p>
@@ -140,12 +140,12 @@ export function BookDetails() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
       <ConfirmDialog
         open={confirmOpen}
         title="Delete this book?"
-        body="This removes the title from the catalog. Active borrows must be returned first."
+        body="This archives the title and preserves its loan history. Active borrows must be returned first."
         confirmLabel="Delete book"
         danger
         busy={busy}

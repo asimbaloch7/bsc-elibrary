@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useToast } from '../context/ToastContext';
-import { uploadImageToCloudinary } from '../lib/cloudinary';
-import { CATEGORIES, isCloudinaryConfigured } from '../lib/config';
+import { compressCover } from '../lib/covers';
+import { CATEGORIES } from '../lib/config';
+import { subscribeCategories } from '../services/library';
 import { createBook, getBook, updateBook } from '../services/books';
 
 const emptyForm = {
@@ -22,6 +23,8 @@ export function AdminBookForm() {
   const toast = useToast();
   const navigate = useNavigate();
   const [form, setForm] = useState(emptyForm);
+  const [categories,setCategories]=useState(CATEGORIES);
+  useEffect(()=>subscribeCategories(setCategories,err=>toast.error(err.message)),[toast]);
   const [existing, setExisting] = useState(null);
   const [file, setFile] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -45,10 +48,10 @@ export function AdminBookForm() {
         isbn: book.isbn || '',
         category: book.category || CATEGORIES[0],
         description: book.description || '',
-        totalCopies: book.totalCopies || 1,
+        totalCopies: book.totalCopies ?? 1,
       });
       setLoading(false);
-    });
+    }).catch(err=>{if(active){toast.error(err.message);setLoading(false);navigate('/admin/books');}});
     return () => {
       active = false;
     };
@@ -64,10 +67,6 @@ export function AdminBookForm() {
       toast.error('Please add a cover image.');
       return;
     }
-    if (!isCloudinaryConfigured() && file) {
-      toast.error('Cloudinary is not configured, so the cover cannot be uploaded.');
-      return;
-    }
 
     setBusy(true);
     try {
@@ -75,9 +74,10 @@ export function AdminBookForm() {
       let coverImagePublicId = existing?.coverImagePublicId || '';
 
       if (file) {
-        const uploaded = await uploadImageToCloudinary(file, setProgress);
-        coverImageUrl = uploaded.url;
-        coverImagePublicId = uploaded.publicId;
+        setProgress(20);
+        coverImageUrl = await compressCover(file);
+        coverImagePublicId = '';
+        setProgress(80);
       }
 
       const payload = {
@@ -145,7 +145,7 @@ export function AdminBookForm() {
         <label>
           Category
           <select value={form.category} onChange={update('category')}>
-            {CATEGORIES.map((item) => (
+            {[...new Set([...categories,form.category])].map((item) => (
               <option key={item} value={item}>
                 {item}
               </option>

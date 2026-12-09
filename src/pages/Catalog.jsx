@@ -3,10 +3,13 @@ import { BookGrid } from '../components/BookGrid';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { CATEGORIES } from '../lib/config';
+import { subscribeCategories } from '../services/library';
 import { matchesBookSearch, subscribeToBooks } from '../services/books';
 
 export function Catalog() {
   const [books, setBooks] = useState([]);
+  const [categories,setCategories]=useState(CATEGORIES);
+  useEffect(()=>subscribeCategories(setCategories,console.error),[]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -51,7 +54,7 @@ export function Catalog() {
         <SearchBar value={search} onChange={setSearch} />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="all">All categories</option>
-          {CATEGORIES.map((item) => (
+          {[...new Set([...categories,...books.map(b=>b.category)])].sort().map((item) => (
             <option key={item} value={item}>
               {item}
             </option>

@@ -7,6 +7,7 @@ import {
   query,
   runTransaction,
   Timestamp,
+  serverTimestamp,
   where,
 } from 'firebase/firestore';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
@@ -61,6 +62,9 @@ export function subscribeToStudentBorrows(studentId, onChange, onError) {
 export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS }) {
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
+  const lockRef=doc(db,'loanLocks',student.id+'_'+book.id);
+  const studentRef=doc(db,'users',student.id);
+  if(!Number.isInteger(loanPeriodDays)||loanPeriodDays<1||loanPeriodDays>365)throw Error('Loan duration must be 1–365 days.');
 
   const activeForStudent = await getDocs(
     query(
@@ -75,8 +79,10 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
   }
 
   await runTransaction(db, async (transaction) => {
-    const bookSnap = await transaction.get(bookRef);
-    if (!bookSnap.exists()) throw new Error('That book is no longer in the catalog.');
+    const [bookSnap,studentSnap,lockSnap]=await Promise.all([transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef)]);
+    if(lockSnap.exists())throw Error('This student already has this title.');
+    if(!studentSnap.exists()||studentSnap.data().role!=='student'||(studentSnap.data().status||'active')!=='active')throw Error('Student account is not active.');
+    if (!bookSnap.exists()||bookSnap.data().archived) throw new Error('That book is no longer in the catalog.');
 
     const data = bookSnap.data();
     if (Number(data.availableCopies) < 1) {
@@ -89,12 +95,13 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
     transaction.update(bookRef, {
       availableCopies: Number(data.availableCopies) - 1,
     });
+    transaction.set(lockRef,{studentId:student.id,bookId:book.id,recordId:borrowRef.id});
     transaction.set(borrowRef, {
       bookId: book.id,
       bookTitle: data.title,
       studentId: student.id,
-      studentName: student.name,
-      borrowDate: now,
+      studentName: studentSnap.data().name,
+      borrowDate: serverTimestamp(),
       dueDate,
       returnDate: null,
       status: 'borrowed',
@@ -110,15 +117,18 @@ export async function returnBook(recordId) {
     if (!recordSnap.exists()) throw new Error('Borrow record not found.');
 
     const record = recordSnap.data();
-    if (record.status === 'returned') {
+    if (record.status !== 'borrowed') {
       throw new Error('This copy has already been returned.');
     }
 
     const bookRef = doc(db, 'books', record.bookId);
-    const bookSnap = await transaction.get(bookRef);
-
+    const lockRef=doc(db,'loanLocks',record.studentId+'_'+record.bookId);
+    const [bookSnap,lockSnap]=await Promise.all([transaction.get(bookRef),transaction.get(lockRef)]);
+    if(!bookSnap.exists()||bookSnap.data().availableCopies>=bookSnap.data().totalCopies)throw Error('Inventory mismatch. Contact administrator.');
+    if(lockSnap.exists()&&lockSnap.data().recordId!==recordId)throw Error('Loan lock mismatch.');
+    if(lockSnap.exists())transaction.delete(lockRef);
     transaction.update(recordRef, {
-      returnDate: Timestamp.now(),
+      returnDate: serverTimestamp(),
       status: 'returned',
     });
 

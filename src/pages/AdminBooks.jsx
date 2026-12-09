@@ -8,12 +8,15 @@ import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
 import { CATEGORIES } from '../lib/config';
+import { subscribeCategories } from '../services/library';
 import { deleteBook, matchesBookSearch, subscribeToBooks } from '../services/books';
 import { bookHasActiveBorrows } from '../services/borrows';
 
 export function AdminBooks() {
   const toast = useToast();
   const [books, setBooks] = useState([]);
+  const [categories,setCategories]=useState(CATEGORIES);
+  useEffect(()=>subscribeCategories(setCategories,console.error),[]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -74,7 +77,7 @@ export function AdminBooks() {
         <SearchBar value={search} onChange={setSearch} placeholder="Search title, author, or ISBN" />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="all">All categories</option>
-          {CATEGORIES.map((item) => (
+          {[...new Set([...categories,...books.map(b=>b.category)])].sort().map((item) => (
             <option key={item} value={item}>
               {item}
             </option>
@@ -157,7 +160,7 @@ export function AdminBooks() {
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={`Delete “${pendingDelete?.title}”?`}
-        body="This cannot be undone. Deletion is blocked if any copy is still on loan."
+        body="The title is archived, not permanently deleted. Return all copies first."
         confirmLabel="Delete book"
         danger
         busy={busy}
