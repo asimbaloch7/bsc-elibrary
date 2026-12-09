@@ -23,4 +23,5 @@ export async function getDashboard(){
  return {titles:allTitles-archived,members,active,overdue,completed};
 }
 export async function countStudentReadings(uid){return (await getCountFromServer(query(collection(db,'borrowRecords'),where('studentId','==',uid),where('status','==','returned')))).data().count;}
-export async function memberRecords(uid){const s=await getDocs(query(collection(db,'borrowRecords'),where('studentId','==',uid),limit(2001)));if(s.size>2000)throw Error('Member history exceeds 2,000 records.');return s.docs.map(mapDoc);}
+export async function memberRecords(uid,cursor=null){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const s=await getDocs(query(records,owner,orderBy('borrowDate','desc'),...(cursor?[startAfter(cursor)]:[]),limit(31)));return {rows:s.docs.slice(0,30).map(mapDoc),next:s.size>30?s.docs[29]:null};}
+export async function memberTotals(uid){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const count=async(...constraints)=>(await getCountFromServer(query(records,owner,...constraints))).data().count;const [loans,completed,active]=await Promise.all([count(),count(where('status','==','returned')),count(where('status','==','borrowed'))]);return {loans,completed,active};}

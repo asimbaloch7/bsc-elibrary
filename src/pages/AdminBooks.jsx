@@ -24,6 +24,7 @@ export function AdminBooks() {
   const [pendingDelete, setPendingDelete] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showArchived,setShowArchived]=useState(false);
+  const [shown,setShown]=useState(50);
   async function restore(id){setBusy(true);try{await restoreBook(id);toast.success('Book restored.');}catch(e){toast.error(e.message);}finally{setBusy(false);}}
 
   useEffect(() => {
@@ -119,7 +120,7 @@ export function AdminBooks() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((book) => (
+              {filtered.slice(0,shown).map((book) => (
                 <tr key={book.id}>
                   <td>
                     <Link to={`/books/${book.id}`} className="table-book">
@@ -157,6 +158,7 @@ export function AdminBooks() {
         </div>
       )}
 
+      {filtered.length>shown&&<button className="btn btn-ghost" onClick={()=>setShown(n=>n+50)}>Show more books</button>}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={`Delete “${pendingDelete?.title}”?`}

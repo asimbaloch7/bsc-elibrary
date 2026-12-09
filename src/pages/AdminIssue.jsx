@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
@@ -31,17 +31,19 @@ export function AdminIssue() {
     return unsub;
   }, [toast]);
 
+  const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
+  const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
   const filteredBooks = useMemo(
-    () => books.filter((book) => matchesBookSearch(book, bookSearch)),
-    [books, bookSearch],
+    () => books.filter((book) => matchesBookSearch(book, deferredBookSearch)),
+    [books, deferredBookSearch],
   );
   const filteredStudents = useMemo(() => {
-    const term = studentSearch.trim().toLowerCase();
+    const term = deferredStudentSearch.trim().toLowerCase();
     return students.filter((student) => {
       if (!term) return true;
       return `${student.name} ${student.email}`.toLowerCase().includes(term);
     });
-  }, [students, studentSearch]);
+  }, [students, deferredStudentSearch]);
 
   const selectedBook = books.find((book) => book.id === selectedBookId);
   const selectedStudent = students.find((student) => student.id === selectedStudentId);
@@ -90,9 +92,9 @@ export function AdminIssue() {
       <form className="issue-grid" onSubmit={handleIssue}>
         <section className="panel">
           <h2>Choose a book</h2>
-          <SearchBar value={bookSearch} onChange={setBookSearch} placeholder="Search books" />
+          <SearchBar value={bookSearch} onChange={value=>{setBookSearch(value);setBookLimit(30);}} placeholder="Search books" />
           <div className="choice-list">
-            {filteredBooks.map((book) => (
+            {filteredBooks.slice(0,bookLimit).map((book) => (
               <label key={book.id} className={`choice ${selectedBookId === book.id ? 'is-selected' : ''}`}>
                 <input
                   type="radio"
@@ -109,20 +111,21 @@ export function AdminIssue() {
               </label>
             ))}
           </div>
+          {filteredBooks.length>bookLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setBookLimit(n=>n+30)}>More books</button>}
         </section>
 
         <section className="panel">
           <h2>Choose a student</h2>
           <SearchBar
             value={studentSearch}
-            onChange={setStudentSearch}
+            onChange={value=>{setStudentSearch(value);setStudentLimit(30);}}
             placeholder="Type a student name or email"
           />
           <div className="choice-list">
             {filteredStudents.length === 0 ? (
               <p className="muted">No students match that name yet.</p>
             ) : (
-              filteredStudents.map((student) => (
+              filteredStudents.slice(0,studentLimit).map((student) => (
                 <label
                   key={student.id}
                   className={`choice ${selectedStudentId === student.id ? 'is-selected' : ''}`}
@@ -141,6 +144,7 @@ export function AdminIssue() {
               ))
             )}
           </div>
+          {filteredStudents.length>studentLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setStudentLimit(n=>n+30)}>More students</button>}
         </section>
 
         <div className="issue-summary panel">

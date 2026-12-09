@@ -49,7 +49,7 @@ export function subscribeToBookBorrows(bookId, onChange, onError) {
 }
 
 export function subscribeToStudentBorrows(studentId,onChange,onError,{history=false,size=30}={}){
- const constraints=history?[where('returnDate','!=',null),orderBy('returnDate','desc'),limit(size+1)]:[where('status','==','borrowed')];
+ const constraints=history?[where('returnDate','>',Timestamp.fromMillis(0)),orderBy('returnDate','desc'),limit(size+1)]:[where('status','==','borrowed')];
  return onSnapshot(query(collection(db,'borrowRecords'),where('studentId','==',studentId),...constraints),s=>onChange((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size),onError);
 }
 export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS }) {
