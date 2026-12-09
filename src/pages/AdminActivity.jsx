@@ -4,12 +4,14 @@ import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
 import { formatDate } from '../lib/dates';
-import { returnBook, subscribeToBorrows, withEffectiveStatus } from '../services/borrows';
+import { returnBook, renewBook, subscribeToBorrows, withEffectiveStatus } from '../services/borrows';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
   { id: 'overdue', label: 'Overdue' },
   { id: 'returned', label: 'Returned' },
+  { id: 'lost', label: 'Lost' },
+  { id: 'damaged', label: 'Damaged' },
   { id: 'all', label: 'All' },
 ];
 
@@ -33,17 +35,17 @@ export function AdminActivity() {
     return withEffectiveStatus(records).filter((record) => {
       if (filter === 'active' && record.status !== 'borrowed') return false;
       if (filter === 'overdue' && record.effectiveStatus !== 'overdue') return false;
-      if (filter === 'returned' && record.effectiveStatus !== 'returned') return false;
+      if (['returned','lost','damaged'].includes(filter) && record.status !== filter) return false;
       if (!term) return true;
       return `${record.bookTitle} ${record.studentName}`.toLowerCase().includes(term);
     });
   }, [records, filter, search]);
 
-  async function handleReturn(recordId) {
+  async function handleReturn(recordId,condition='returned') {
     setBusyId(recordId);
     try {
-      await returnBook(recordId);
-      toast.success('Book marked as returned.');
+      await returnBook(recordId,condition);
+      toast.success('Loan closed: '+condition+'.');
     } catch (error) {
       toast.error(error.message);
     } finally {
@@ -51,6 +53,7 @@ export function AdminActivity() {
     }
   }
 
+  async function handleRenew(recordId){const value=window.prompt('Additional loan days (1–365)','14');if(value===null)return;setBusyId(recordId);try{await renewBook(recordId,Number(value));toast.success('Due date extended.');}catch(e){toast.error(e.message);}finally{setBusyId('');}}
   return (
     <div className="page">
       <header className="page-header">
@@ -112,15 +115,15 @@ export function AdminActivity() {
                       <StatusBadge status={record.effectiveStatus} />
                     </td>
                     <td>
-                      {record.effectiveStatus !== 'returned' && (
-                        <button
+                      {record.status === 'borrowed' && (
+                        <div className="action-row"><button
                           type="button"
                           className="btn btn-sm btn-primary"
                           disabled={busyId === record.id}
                           onClick={() => handleReturn(record.id)}
                         >
                           {busyId === record.id ? 'Saving…' : 'Mark returned'}
-                        </button>
+                        </button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>handleRenew(record.id)}>Renew</button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>{if(confirm('Close as lost and remove a copy from stock?'))handleReturn(record.id,'lost');}}>Lost</button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>{if(confirm('Close as damaged and remove a copy from stock?'))handleReturn(record.id,'damaged');}}>Damaged</button></div>
                       )}
                     </td>
                   </tr>

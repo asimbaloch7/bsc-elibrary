@@ -109,7 +109,8 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
   });
 }
 
-export async function returnBook(recordId) {
+export async function returnBook(recordId, condition='returned') {
+  if(!['returned','lost','damaged'].includes(condition))throw Error('Invalid return condition.');
   const recordRef = doc(db, 'borrowRecords', recordId);
 
   await runTransaction(db, async (transaction) => {
@@ -129,12 +130,13 @@ export async function returnBook(recordId) {
     if(lockSnap.exists())transaction.delete(lockRef);
     transaction.update(recordRef, {
       returnDate: serverTimestamp(),
-      status: 'returned',
+      status: condition,
     });
 
     if (bookSnap.exists()) {
       transaction.update(bookRef, {
-        availableCopies: Number(bookSnap.data().availableCopies || 0) + 1,
+        availableCopies: Number(bookSnap.data().availableCopies || 0) + (condition==='returned'?1:0),
+        totalCopies: Number(bookSnap.data().totalCopies) - (condition==='returned'?0:1),
       });
     }
   });
@@ -165,3 +167,5 @@ export async function bookHasActiveBorrows(bookId) {
   );
   return !snapshot.empty;
 }
+
+export async function renewBook(recordId,days){if(!Number.isInteger(days)||days<1||days>365)throw Error('Enter 1–365 additional days.');const ref=doc(db,'borrowRecords',recordId);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(!s.exists()||s.data().status!=='borrowed')throw Error('Only an active loan can be renewed.');const previous=s.data().dueDate?.toMillis?.()||Date.now();tx.update(ref,{dueDate:Timestamp.fromMillis(Math.max(previous,Date.now())+days*86400000),renewedAt:serverTimestamp()});});}

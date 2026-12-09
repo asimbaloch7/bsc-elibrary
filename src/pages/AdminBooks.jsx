@@ -9,7 +9,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
 import { CATEGORIES } from '../lib/config';
 import { subscribeCategories } from '../services/library';
-import { deleteBook, matchesBookSearch, subscribeToBooks } from '../services/books';
+import { deleteBook, restoreBook, matchesBookSearch, subscribeToBooks } from '../services/books';
 import { bookHasActiveBorrows } from '../services/borrows';
 
 export function AdminBooks() {
@@ -23,23 +23,26 @@ export function AdminBooks() {
   const [availability, setAvailability] = useState('all');
   const [pendingDelete, setPendingDelete] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [showArchived,setShowArchived]=useState(false);
+  async function restore(id){setBusy(true);try{await restoreBook(id);toast.success('Book restored.');}catch(e){toast.error(e.message);}finally{setBusy(false);}}
 
   useEffect(() => {
     return subscribeToBooks((next) => {
       setBooks(next);
       setLoading(false);
-    });
+    },err=>{setLoading(false);toast.error(err.message);},true);
   }, []);
 
   const filtered = useMemo(() => {
     return books.filter((book) => {
+      if (Boolean(book.archived)!==showArchived) return false;
       if (!matchesBookSearch(book, search)) return false;
       if (category !== 'all' && book.category !== category) return false;
       if (availability === 'available' && Number(book.availableCopies) < 1) return false;
       if (availability === 'out' && Number(book.availableCopies) > 0) return false;
       return true;
     });
-  }, [books, search, category, availability]);
+  }, [books, search, category, availability,showArchived]);
 
   async function handleDelete() {
     setBusy(true);
@@ -74,6 +77,7 @@ export function AdminBooks() {
       </header>
 
       <div className="filters">
+        <button type="button" className="btn btn-ghost" onClick={()=>setShowArchived(v=>!v)}>{showArchived?'Show active books':'Show archived books'}</button>
         <SearchBar value={search} onChange={setSearch} placeholder="Search title, author, or ISBN" />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="all">All categories</option>
@@ -138,7 +142,7 @@ export function AdminBooks() {
                     <StatusBadge availableCopies={book.availableCopies} compact />
                   </td>
                   <td className="table-actions">
-                    <Link to={`/admin/books/${book.id}/edit`} className="icon-btn" aria-label="Edit">
+                    {book.archived?<button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={()=>restore(book.id)}>Restore</button>:<><Link to={`/admin/books/${book.id}/edit`} className="icon-btn" aria-label="Edit">
                       <Pencil size={16} />
                     </Link>
                     <button
@@ -148,7 +152,7 @@ export function AdminBooks() {
                       onClick={() => setPendingDelete(book)}
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </button></>}
                   </td>
                 </tr>
               ))}

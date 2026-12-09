@@ -29,8 +29,8 @@ export function StudentBooks() {
   const { current, history } = useMemo(() => {
     const withStatus = withEffectiveStatus(records);
     return {
-      current: withStatus.filter((record) => record.effectiveStatus !== 'returned'),
-      history: withStatus.filter((record) => record.effectiveStatus === 'returned'),
+      current: withStatus.filter((record) => record.status === 'borrowed'),
+      history: withStatus.filter((record) => record.status !== 'borrowed'),
     };
   }, [records]);
 
@@ -97,7 +97,7 @@ export function StudentBooks() {
                 <tr>
                   <th>Book</th>
                   <th>Borrowed</th>
-                  <th>Returned</th>
+                  <th>Closed / status</th>
                   <th>Reading progress</th>
                 </tr>
               </thead>
@@ -108,7 +108,7 @@ export function StudentBooks() {
                       <Link to={`/books/${record.bookId}`}>{record.bookTitle}</Link>
                     </td>
                     <td>{formatDate(record.borrowDate)}</td>
-                    <td>{formatDate(record.returnDate)}</td>
+                    <td>{formatDate(record.returnDate)} · {record.status}</td>
                     <td>{control(record)}</td>
                   </tr>
                 ))}
