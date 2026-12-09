@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
 import logo from '../assets/logo.png';
 
 export function Login() {
-  const { login, configured } = useAuth();
+  const { login, google, reset, configured } = useAuth();
   const toast = useToast();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,9 +17,7 @@ export function Login() {
     setError('');
     setBusy(true);
     try {
-      const profile = await login(form.email, form.password);
-      const fallback = profile.role === 'admin' ? '/admin/books' : '/';
-      navigate(location.state?.from?.pathname || fallback, { replace: true });
+      await login(form.email, form.password);
     } catch (err) {
       const message = friendlyAuthError(err);
       setError(message);
@@ -31,6 +27,7 @@ export function Login() {
     }
   }
 
+  async function other(action){setBusy(true);setError('');try{await action();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}
   return (
     <div className="auth-screen">
       <section className="auth-hero">
@@ -75,6 +72,8 @@ export function Login() {
         <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
           {busy ? 'Signing in…' : 'Enter the library'}
         </button>
+        <button type="button" className="btn btn-ghost" disabled={busy||!configured} onClick={()=>other(google)}>Continue with Google</button>
+        <button type="button" className="btn btn-ghost" disabled={busy||!configured||!form.email} onClick={()=>other(async()=>{await reset(form.email);toast.success('If the account exists, a reset link has been sent.');})}>Forgot password? Send reset link</button>
         <p className="auth-switch">
           New student? <Link to="/register">Create an account</Link>
         </p>

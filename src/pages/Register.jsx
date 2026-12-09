@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
 import logo from '../assets/logo.png';
 
 export function Register() {
-  const { register, configured } = useAuth();
+  const { register, google, configured } = useAuth();
   const toast = useToast();
-  const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,8 +18,7 @@ export function Register() {
     setBusy(true);
     try {
       await register(form);
-      toast.success('Welcome to BSC-Peshawar. You can start browsing the catalog.');
-      navigate('/', { replace: true });
+      toast.success('Check your email to verify your account.');
     } catch (err) {
       const message = friendlyAuthError(err);
       setError(message);
@@ -60,7 +58,7 @@ export function Register() {
           <input
             type="password"
             required
-            minLength={6}
+            minLength={8}
             autoComplete="new-password"
             value={form.password}
             onChange={update('password')}
@@ -69,6 +67,7 @@ export function Register() {
         <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
           {busy ? 'Creating account…' : 'Create account'}
         </button>
+        <button type="button" className="btn btn-ghost" disabled={busy||!configured} onClick={async()=>{setBusy(true);setError('');try{await google();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}}>Sign up with Google</button>
         <p className="auth-switch">
           Already registered? <Link to="/login">Sign in</Link>
         </p>
