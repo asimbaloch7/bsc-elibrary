@@ -4,6 +4,7 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { readingProgress } from '../lib/libraryLogic.js';
 import { setReadingProgress, countStudentReadings } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
@@ -15,6 +16,7 @@ export function StudentBooks() {
   const [closed,setClosed]=useState([]),[size,setSize]=useState(30),[more,setMore]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [loading, setLoading] = useState(true);
   const [error,setError]=useState('');
+  const [activeError,setActiveError]=useState(''),[historyError,setHistoryError]=useState(''),[attempt,setAttempt]=useState(0);
   const [busy,setBusy]=useState('');
   const [readCount,setReadCount]=useState(null);
   const [countError,setCountError]=useState('');
@@ -23,13 +25,14 @@ export function StudentBooks() {
 
   useEffect(() => {
     if (!user) return undefined;
+    setLoading(true);setActiveError('');setRecords([]);
     const unsubscribe = subscribeToStudentBorrows(user.uid, (next) => {
-      setRecords(next);
+      setRecords(next);setActiveError('');
       setLoading(false);
-    },err=>{setError(err.message);setLoading(false);});
+    },err=>{setActiveError(libraryError(err));setLoading(false);});
     return unsubscribe;
-  }, [user?.uid]);
-  useEffect(()=>{if(!user?.uid)return;setHistoryReady(false);return subscribeToStudentBorrows(user.uid,(next,hasMore)=>{setClosed(next);setMore(hasMore);setHistoryReady(true);},err=>{setError(err.message);setHistoryReady(true);},{history:true,size});},[user?.uid,size]);
+  }, [user?.uid,attempt]);
+  useEffect(()=>{if(!user?.uid)return;setHistoryReady(false);setHistoryError('');return subscribeToStudentBorrows(user.uid,(next,hasMore)=>{setClosed(next);setMore(hasMore);setHistoryError('');setHistoryReady(true);},err=>{setHistoryError(libraryError(err));setHistoryReady(true);},{history:true,size});},[user?.uid,size,attempt]);
 
   const { current, history } = useMemo(() => {
     const withStatus = withEffectiveStatus(records);
@@ -39,7 +42,7 @@ export function StudentBooks() {
     };
   }, [records,closed]);
 
-  useEffect(()=>{if(!user?.uid||!historyReady)return;let active=true;countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(e.message);});return()=>{active=false;};},[user?.uid,historyReady,closed]);
+  useEffect(()=>{if(!user?.uid||!historyReady)return;let active=true;setReadCount(null);countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,closed,attempt]);
   if (loading) return <LoadingSpinner label="Loading your shelf…" />;
 
   return (
@@ -53,11 +56,11 @@ export function StudentBooks() {
       </header>
 
       {error&&<p className="banner banner-error">{error}</p>}
-      {countError&&<p className="banner banner-error">{countError}</p>}
-      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
+      {(activeError||historyError||countError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError}</p><button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry loading records</button></div>}
+      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError?'—':current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
       <section className="panel">
         <h2>Currently borrowed</h2>
-        {current.length === 0 ? (
+        {activeError?<p>Active loans could not be loaded.</p>:current.length === 0 ? (
           <EmptyState
             title="Nothing on loan right now"
             body="When a librarian issues you a book, it will show up here with the due date."
@@ -96,7 +99,7 @@ export function StudentBooks() {
 
       <section className="panel">
         <h2>Borrow history</h2>
-        {!historyReady?<p>Loading history…</p>:history.length === 0 ? (
+        {!historyReady?<p>Loading history…</p>:historyError?<p>Borrow history could not be loaded.</p>:history.length === 0 ? (
           <p className="muted">Returned books will appear here with both dates.</p>
         ) : (
           <div className="table-wrap">
@@ -124,7 +127,7 @@ export function StudentBooks() {
             </table>
           </div>
         )}
-        {more&&historyReady&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+30)}>Load more history</button>}
+        {more&&historyReady&&!historyError&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+30)}>Load more history</button>}
       </section>
     </div>
   );

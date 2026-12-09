@@ -17,6 +17,7 @@ import { addDays, getEffectiveStatus } from '../lib/dates';
 import { db } from '../lib/firebase';
 import { mapDoc } from './users';
 import {closeInventory} from '../lib/libraryLogic.js';
+import {isMissingIndex,FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
 
 export async function getLoanPeriodDays() {
   try {
@@ -50,7 +51,19 @@ export function subscribeToBookBorrows(bookId, onChange, onError) {
 
 export function subscribeToStudentBorrows(studentId,onChange,onError,{history=false,size=30}={}){
  const constraints=history?[where('returnDate','>',Timestamp.fromMillis(0)),orderBy('returnDate','desc'),limit(size+1)]:[where('status','==','borrowed')];
- return onSnapshot(query(collection(db,'borrowRecords'),where('studentId','==',studentId),...constraints),s=>onChange((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size),onError);
+ const owner=query(collection(db,'borrowRecords'),where('studentId','==',studentId));
+ let fallback=()=>{},stopped=false;
+ const primary=onSnapshot(query(owner,...constraints),s=>onChange((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size),err=>{
+   if(stopped)return;
+   if(!isMissingIndex(err)){onError?.(err);return;}
+   // Temporary, bounded fallback only for this student's own records. Never scan all users.
+   fallback=onSnapshot(query(owner,limit(FALLBACK_MAX+1)),s=>{
+     if(s.size>FALLBACK_MAX){onError?.(err);return;}
+     const result=selectStudentRecords(s.docs.map(mapDoc),{history,size});
+     onChange(result.rows,result.more);
+   },onError);
+ });
+ return ()=>{stopped=true;primary();fallback();};
 }
 export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS }) {
   const bookRef = doc(db, 'books', book.id);
