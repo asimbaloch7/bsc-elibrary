@@ -1,6 +1,6 @@
 export const LOAN_PERIOD_DAYS = 14;
 
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -13,6 +13,14 @@ export const CATEGORIES = [
   'Engineering',
   'Literature',
   'History',
+  'Novels & Fiction',
+  'Baloch History & Culture',
+  'Poetry',
+  'Philosophy',
+  'Politics',
+  'Biographies',
+  'Sociology',
+  'Psychology',
   'Economics',
   'Islamic Studies',
   'General Knowledge',

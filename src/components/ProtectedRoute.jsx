@@ -1,38 +1,7 @@
-import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { LoadingScreen } from './LoadingSpinner';
-
-export function ProtectedRoute({ children, role }) {
-  const { user, profile, loading } = useAuth();
-  const location = useLocation();
-
-  if (loading) return <LoadingScreen label="Opening the library…" />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
-  if (!profile) {
-    return (
-      <div className="page-shell">
-        <section className="empty-card">
-          <h1>Profile missing</h1>
-          <p>
-            You are signed in, but this account has no library role yet. An admin
-            needs to create a <code>users</code> document with your Auth UID.
-          </p>
-        </section>
-      </div>
-    );
-  }
-  if (role && profile.role !== role) {
-    return <Navigate to={profile.role === 'admin' ? '/admin/books' : '/'} replace />;
-  }
-
-  return children;
-}
-
-export function PublicOnlyRoute({ children }) {
-  const { user, profile, loading } = useAuth();
-  if (loading) return <LoadingScreen label="Opening the library…" />;
-  if (user && profile) {
-    return <Navigate to={profile.role === 'admin' ? '/admin/books' : '/'} replace />;
-  }
-  return children;
-}
+import {Navigate,useLocation} from 'react-router-dom';
+import {useState} from 'react';
+import {useAuth} from '../context/AuthContext';
+import {LoadingScreen} from './LoadingSpinner';
+function AccountGate({message,verify=false,retry=false}){const {logout,resend,refreshVerification,retryProfile}=useAuth();const [error,setError]=useState(''),[busy,setBusy]=useState(false);async function act(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}return <div className="page-shell"><section className="empty-card"><h1>{verify?'Verify your email':'Library access unavailable'}</h1><p>{message}</p>{error&&<p className="banner banner-error">{error}</p>}{verify&&<div className="action-row"><button className="btn btn-primary" disabled={busy} onClick={()=>act(refreshVerification)}>I have verified — refresh</button><button className="btn btn-ghost" disabled={busy} onClick={()=>act(async()=>{await resend();setError('Verification email sent.');})}>Resend email</button></div>}{retry&&<button className="btn btn-primary" disabled={busy} onClick={()=>act(retryProfile)}>Retry library access</button>}<button className="btn btn-ghost" disabled={busy} onClick={()=>act(logout)}>Sign out</button></section></div>;}
+export function ProtectedRoute({children,role}){const {user,profile,loading,error,verified}=useAuth();const location=useLocation();if(loading)return <LoadingScreen label="Opening the library…"/>;if(!user)return <Navigate to="/login" replace state={{from:location}}/>;if(!profile||profile.id!==user.uid)return <AccountGate retry message={error||'Profile could not be loaded. Try again or sign out.'}/>;if(!verified)return <AccountGate verify message="Confirm your email before browsing books. Verified Google accounts can continue automatically."/>;if((profile.status||'active')!=='active'||!['admin','secretary','student'].includes(profile.role))return <AccountGate message="Your membership is not active. Contact the administrator."/>;if(role==='admin'&&!['admin','secretary'].includes(profile.role))return <Navigate to="/" replace/>;if(role&&role!=='admin'&&profile.role!==role)return <Navigate to="/" replace/>;return children;}
+export function PublicOnlyRoute({children}){const {user,loading}=useAuth();if(loading)return <LoadingScreen label="Opening the library…"/>;if(user)return <Navigate to="/" replace/>;return children;}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { matchesBookSearch, subscribeToBooks } from '../services/books';
 import { getLoanPeriodDays, issueBook } from '../services/borrows';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { getStudents } from '../services/users';
 
 export function AdminIssue() {
@@ -16,38 +17,43 @@ export function AdminIssue() {
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
-  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState(params.get('studentId') || '');
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bookError,setBookError]=useState(''),[studentError,setStudentError]=useState(''),[studentsReady,setStudentsReady]=useState(false),[attempt,setAttempt]=useState(0);
 
   useEffect(() => {
+    let mounted=true;setLoading(true);setStudentsReady(false);setBookError('');setStudentError('');
     const unsub = subscribeToBooks((next) => {
-      setBooks(next);
+      setBooks(next);setBookError('');
       setLoading(false);
-    });
-    getStudents().then(setStudents).catch((error) => toast.error(error.message));
-    getLoanPeriodDays().then(setLoanPeriod);
-    return unsub;
-  }, [toast]);
+    },error=>{setLoading(false);setBookError(libraryError(error));});
+    getStudents().then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
+    getLoanPeriodDays().then(days=>{if(mounted)setLoanPeriod(days);});
+    return ()=>{mounted=false;unsub();};
+  }, [attempt]);
 
+  const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
+  const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
   const filteredBooks = useMemo(
-    () => books.filter((book) => matchesBookSearch(book, bookSearch)),
-    [books, bookSearch],
+    () => books.filter((book) => matchesBookSearch(book, deferredBookSearch)),
+    [books, deferredBookSearch],
   );
   const filteredStudents = useMemo(() => {
-    const term = studentSearch.trim().toLowerCase();
+    const term = deferredStudentSearch.trim().toLowerCase();
     return students.filter((student) => {
       if (!term) return true;
       return `${student.name} ${student.email}`.toLowerCase().includes(term);
     });
-  }, [students, studentSearch]);
+  }, [students, deferredStudentSearch]);
 
   const selectedBook = books.find((book) => book.id === selectedBookId);
   const selectedStudent = students.find((student) => student.id === selectedStudentId);
 
   async function handleIssue(event) {
     event.preventDefault();
+    if (bookError||studentError||!studentsReady||busy)return;
     if (!selectedBook || !selectedStudent) {
       toast.error('Choose both a book and a student.');
       return;
@@ -87,12 +93,13 @@ export function AdminIssue() {
         </div>
       </header>
 
+      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}
       <form className="issue-grid" onSubmit={handleIssue}>
         <section className="panel">
           <h2>Choose a book</h2>
-          <SearchBar value={bookSearch} onChange={setBookSearch} placeholder="Search books" />
+          <SearchBar value={bookSearch} onChange={value=>{setBookSearch(value);setBookLimit(30);}} placeholder="Search books" />
           <div className="choice-list">
-            {filteredBooks.map((book) => (
+            {filteredBooks.slice(0,bookLimit).map((book) => (
               <label key={book.id} className={`choice ${selectedBookId === book.id ? 'is-selected' : ''}`}>
                 <input
                   type="radio"
@@ -109,20 +116,21 @@ export function AdminIssue() {
               </label>
             ))}
           </div>
+          {filteredBooks.length>bookLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setBookLimit(n=>n+30)}>More books</button>}
         </section>
 
         <section className="panel">
           <h2>Choose a student</h2>
           <SearchBar
             value={studentSearch}
-            onChange={setStudentSearch}
+            onChange={value=>{setStudentSearch(value);setStudentLimit(30);}}
             placeholder="Type a student name or email"
           />
           <div className="choice-list">
-            {filteredStudents.length === 0 ? (
+            {studentError?<p>Student list unavailable.</p>:!studentsReady?<p>Loading students…</p>:filteredStudents.length === 0 ? (
               <p className="muted">No students match that name yet.</p>
             ) : (
-              filteredStudents.map((student) => (
+              filteredStudents.slice(0,studentLimit).map((student) => (
                 <label
                   key={student.id}
                   className={`choice ${selectedStudentId === student.id ? 'is-selected' : ''}`}
@@ -141,9 +149,11 @@ export function AdminIssue() {
               ))
             )}
           </div>
+          {filteredStudents.length>studentLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setStudentLimit(n=>n+30)}>More students</button>}
         </section>
 
         <div className="issue-summary panel">
+          <label>Loan duration (days)<input type="number" min={1} max={365} required value={loanPeriod} onChange={e=>setLoanPeriod(Number(e.target.value))}/></label>
           <p>
             <strong>Book:</strong> {selectedBook?.title || 'Not selected'}
           </p>
@@ -153,7 +163,7 @@ export function AdminIssue() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busy || !selectedBook || !selectedStudent}
+            disabled={busy || !!bookError || !!studentError || !studentsReady || !selectedBook || !selectedStudent || Number(selectedBook.availableCopies)<1}
           >
             {busy ? 'Issuing…' : 'Issue book'}
           </button>

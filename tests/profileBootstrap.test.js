@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readSessionIdentity,profileStageError,profileErrorMessage} from '../src/lib/profileBootstrap.js';
+const user={uid:'member',email:'old@example.test'};
+test('fresh token identity supplies the email used by rules',async()=>{let refreshed=false;const actual=await readSessionIdentity(user,async(u,force)=>{assert.equal(u,user);refreshed=force;return {claims:{aud:'library',sub:'member',email:'member@example.test',email_verified:true}};},'library');assert.equal(refreshed,true);assert.deepEqual(actual,{uid:'member',email:'member@example.test',verified:true});});
+test('wrong project or mismatched uid is rejected',async()=>{await assert.rejects(readSessionIdentity(user,async()=>({claims:{aud:'other',sub:'member',email:'a@example.test'}}),'library'),{code:'library/project-mismatch'});await assert.rejects(readSessionIdentity(user,async()=>({claims:{aud:'library',sub:'other',email:'a@example.test'}}),'library'),{code:'library/identity-missing'});});
+test('email/password unverified session remains unverified',async()=>{const actual=await readSessionIdentity(user,async()=>({claims:{aud:'library',sub:'member',email:'member@example.test',email_verified:false}}),'library');assert.equal(actual.verified,false);});
+test('permission message identifies stage and project without logging tokens',()=>{const e=profileStageError('profile-create',{code:'permission-denied',message:'secret raw details'});const m=profileErrorMessage(e,'library');assert.match(m,/create your student profile/);assert.match(m,/library/);assert.doesNotMatch(m,/secret raw details/);assert.match(profileErrorMessage(profileStageError('profile-read',{code:'permission-denied'}),'library'),/read your library profile/);});

@@ -28,7 +28,8 @@ export function isPastDue(dueDate, now = new Date()) {
 }
 
 export function getEffectiveStatus(record, now = new Date()) {
-  if (!record || record.status === 'returned') return 'returned';
+  if (!record) return 'returned';
+  if (['returned','lost','damaged'].includes(record.status)) return record.status;
   if (isPastDue(record.dueDate, now)) return 'overdue';
   return 'borrowed';
 }

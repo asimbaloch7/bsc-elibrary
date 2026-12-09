@@ -1,19 +1,2 @@
-import { Search } from 'lucide-react';
-
-export function SearchBar({
-  value,
-  onChange,
-  placeholder = 'Search by title or author',
-}) {
-  return (
-    <label className="search-bar">
-      <Search size={18} />
-      <input
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-      />
-    </label>
-  );
-}
+import {Search,X} from 'lucide-react';
+export function SearchBar({value,onChange,placeholder='Search by title or author'}){return <div className="search-bar" role="search"><Search size={20} aria-hidden="true"/><input aria-label={placeholder} type="search" value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/>{value&&<button type="button" className="search-clear" aria-label="Clear search" onClick={()=>onChange('')}><X size={18}/></button>}</div>;}

@@ -866,3 +866,5 @@ code {
     align-items: stretch;
   }
 }
+
+.library-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:1rem;margin:1rem 0}.library-stats h2{font-size:2rem}.nav-links{flex-wrap:wrap}.table-wrap select{min-width:105px}.record-card label{min-width:100px}@media print{.navbar,.library-noprint,footer{display:none!important}.table-wrap{overflow:visible}}

@@ -1,21 +1,7 @@
-import { BookCard } from './BookCard';
-import { EmptyState } from './EmptyState';
+import {BookCard} from './BookCard';
+import {EmptyState} from './EmptyState';
 
-export function BookGrid({ books }) {
-  if (!books.length) {
-    return (
-      <EmptyState
-        title="No books match that search"
-        body="Try another title, author, or category. The catalog updates as soon as the librarian adds a book."
-      />
-    );
-  }
-
-  return (
-    <div className="book-grid">
-      {books.map((book) => (
-        <BookCard key={book.id} book={book} />
-      ))}
-    </div>
-  );
+export function BookGrid({books,view='grid'}){
+  if(!books.length)return <EmptyState title="No books found" body="Try a different search or clear your filters."/>;
+  return <div className={'book-grid library-book-grid'+(view==='list'?' book-list':'')} aria-label="Library books">{books.map(book=><BookCard key={book.id} book={book}/>)}</div>;
 }

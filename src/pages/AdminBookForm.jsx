@@ -3,15 +3,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useToast } from '../context/ToastContext';
-import { uploadImageToCloudinary } from '../lib/cloudinary';
-import { CATEGORIES, isCloudinaryConfigured } from '../lib/config';
+import { compressCover } from '../lib/covers';
+import {useBookCover} from '../components/useBookCover';
+import {useCategories} from '../context/CategoriesContext';
+import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
 
 const emptyForm = {
   title: '',
   author: '',
   isbn: '',
-  category: CATEGORIES[0],
+  category: UNCATEGORIZED,
   description: '',
   totalCopies: 1,
 };
@@ -22,13 +24,16 @@ export function AdminBookForm() {
   const toast = useToast();
   const navigate = useNavigate();
   const [form, setForm] = useState(emptyForm);
+  const {options,ready,error,activeValue}=useCategories();
   const [existing, setExisting] = useState(null);
+  const {url:previewCover}=useBookCover(existing);
   const [file, setFile] = useState(null);
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(isEdit);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setFile(null);setProgress(0);setExisting(null);setForm(emptyForm);setLoading(isEdit);
     if (!isEdit) return undefined;
     let active = true;
     getBook(bookId).then((book) => {
@@ -43,12 +48,12 @@ export function AdminBookForm() {
         title: book.title || '',
         author: book.author || '',
         isbn: book.isbn || '',
-        category: book.category || CATEGORIES[0],
+        category: book.category || UNCATEGORIZED,
         description: book.description || '',
-        totalCopies: book.totalCopies || 1,
+        totalCopies: book.totalCopies ?? 1,
       });
       setLoading(false);
-    });
+    }).catch(err=>{if(active){toast.error(err.message);setLoading(false);navigate('/admin/books');}});
     return () => {
       active = false;
     };
@@ -64,10 +69,6 @@ export function AdminBookForm() {
       toast.error('Please add a cover image.');
       return;
     }
-    if (!isCloudinaryConfigured() && file) {
-      toast.error('Cloudinary is not configured, so the cover cannot be uploaded.');
-      return;
-    }
 
     setBusy(true);
     try {
@@ -75,16 +76,20 @@ export function AdminBookForm() {
       let coverImagePublicId = existing?.coverImagePublicId || '';
 
       if (file) {
-        const uploaded = await uploadImageToCloudinary(file, setProgress);
-        coverImageUrl = uploaded.url;
-        coverImagePublicId = uploaded.publicId;
+        setProgress(20);
+        coverImageUrl = await compressCover(file);
+        coverImagePublicId = '';
+        setProgress(80);
       }
 
+      if(!ready)throw Error('Categories are not ready. Try again.');
       const payload = {
         ...form,
+        category:activeValue(form.category),
         totalCopies: Number(form.totalCopies),
         coverImageUrl,
         coverImagePublicId,
+        coverChanged:Boolean(file),
       };
 
       if (isEdit) {
@@ -121,10 +126,11 @@ export function AdminBookForm() {
         </div>
       </header>
 
+      {error&&<p className="banner banner-error">{error}</p>}
       <form className="panel form-grid" onSubmit={handleSubmit}>
         <ImageUpload
           file={file}
-          previewUrl={existing?.coverImageUrl}
+          previewUrl={previewCover}
           onFileChange={setFile}
           progress={progress}
           disabled={busy}
@@ -132,11 +138,11 @@ export function AdminBookForm() {
 
         <label>
           Title
-          <input required value={form.title} onChange={update('title')} />
+          <input required maxLength={250} value={form.title} onChange={update('title')} />
         </label>
         <label>
           Author
-          <input required value={form.author} onChange={update('author')} />
+          <input required maxLength={200} value={form.author} onChange={update('author')} />
         </label>
         <label>
           ISBN
@@ -144,10 +150,10 @@ export function AdminBookForm() {
         </label>
         <label>
           Category
-          <select value={form.category} onChange={update('category')}>
-            {CATEGORIES.map((item) => (
-              <option key={item} value={item}>
-                {item}
+          <select disabled={!ready||busy} value={activeValue(form.category)} onChange={update('category')}>
+            {options.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.name}
               </option>
             ))}
           </select>
@@ -156,7 +162,9 @@ export function AdminBookForm() {
           Total copies
           <input
             type="number"
-            min={1}
+            min={isEdit?0:1}
+            max={10000}
+            step={1}
             required
             value={form.totalCopies}
             onChange={update('totalCopies')}
@@ -164,14 +172,14 @@ export function AdminBookForm() {
         </label>
         <label className="full">
           Description
-          <textarea rows={5} value={form.description} onChange={update('description')} />
+          <textarea rows={5} maxLength={10000} value={form.description} onChange={update('description')} />
         </label>
 
         <div className="form-actions full">
           <Link to="/admin/books" className="btn btn-ghost">
             Cancel
           </Link>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy||!ready}>
             {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add book'}
           </button>
         </div>

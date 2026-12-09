@@ -4,34 +4,42 @@ import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
+import {RequestBookButton} from '../components/BookRequests';
+import {useBookCover} from '../components/useBookCover';
+import {useCategories} from '../context/CategoriesContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
 import { deleteBook, subscribeToBook } from '../services/books';
 import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } from '../services/borrows';
 
 export function BookDetails() {
   const { bookId } = useParams();
-  const { isAdmin } = useAuth();
+  const { isAdmin,isStudent } = useAuth();
+  const {label}=useCategories();
   const toast = useToast();
   const navigate = useNavigate();
   const [book, setBook] = useState(null);
+  const {url:coverUrl}=useBookCover(book);
   const [borrows, setBorrows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [bookError,setBookError]=useState(''),[borrowError,setBorrowError]=useState(''),[borrowReady,setBorrowReady]=useState(false),[attempt,setAttempt]=useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setLoading(true);setBook(null);setBookError('');setBorrowError('');setBorrowReady(false);setBorrows([]);
     const unsubBook = subscribeToBook(bookId, (nextBook) => {
-      setBook(nextBook);
+      setBook(nextBook);setBookError('');
       setLoading(false);
-    });
-    const unsubBorrows = subscribeToBookBorrows(bookId, setBorrows);
+    },err=>{setLoading(false);setBookError(libraryError(err));});
+    const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, rows=>{setBorrows(rows);setBorrowError('');setBorrowReady(true);},err=>{setBorrowError(libraryError(err));setBorrowReady(false);}) : () => {};
     return () => {
       unsubBook();
       unsubBorrows();
     };
-  }, [bookId]);
+  }, [bookId, isAdmin, attempt]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
@@ -58,6 +66,7 @@ export function BookDetails() {
   }
 
   if (loading) return <LoadingSpinner label="Opening this title…" />;
+  if (bookError) return <div className="page"><div className="banner banner-error" role="alert">{bookError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div><Link to="/">Back to catalog</Link></div>;
   if (!book) {
     return (
       <div className="page">
@@ -69,7 +78,7 @@ export function BookDetails() {
     );
   }
 
-  const allAvailable = Number(book.availableCopies) === Number(book.totalCopies);
+  const allAvailable = Number(book.availableCopies)>0 && Number(book.availableCopies) === Number(book.totalCopies);
 
   return (
     <div className="page">
@@ -79,8 +88,8 @@ export function BookDetails() {
 
       <article className="detail-grid">
         <div className="detail-cover">
-          {book.coverImageUrl ? (
-            <img src={book.coverImageUrl} alt={`${book.title} cover`} />
+          {coverUrl ? (
+            <img src={coverUrl} alt={`${book.title} cover`} />
           ) : (
             <div className="cover-fallback tall">
               <BookMarked size={48} />
@@ -89,7 +98,7 @@ export function BookDetails() {
         </div>
 
         <div className="detail-body">
-          <p className="eyebrow">{book.category}</p>
+          <p className="eyebrow">{label(book.category)}</p>
           <h1>{book.title}</h1>
           <p className="lead">by {book.author}</p>
           {book.isbn && <p className="muted">ISBN {book.isbn}</p>}
@@ -105,6 +114,7 @@ export function BookDetails() {
           </div>
           <p className="description">{book.description || 'No description yet.'}</p>
 
+          {isStudent&&<RequestBookButton key={book.id} book={book}/>}
           {isAdmin && (
             <div className="action-row">
               <Link to={`/admin/issue?bookId=${book.id}`} className="btn btn-primary">
@@ -121,12 +131,12 @@ export function BookDetails() {
         </div>
       </article>
 
-      <section className="panel">
+      {isAdmin && <section className="panel">
         <h2>Currently borrowed copies</h2>
-        {allAvailable ? (
+        {borrowError?<div className="banner banner-error" role="alert">{borrowError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>:!borrowReady?<p>Loading borrower records…</p>:allAvailable ? (
           <p className="available-note">Available — every copy is on the shelf.</p>
         ) : activeBorrows.length === 0 ? (
-          <p className="muted">Copies are marked out, but no active borrower names were found.</p>
+          <p className="muted">No active borrowers were found for this title.</p>
         ) : (
           <ul className="borrower-list">
             {activeBorrows.map((record) => (
@@ -140,12 +150,12 @@ export function BookDetails() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
       <ConfirmDialog
         open={confirmOpen}
         title="Delete this book?"
-        body="This removes the title from the catalog. Active borrows must be returned first."
+        body="This archives the title and preserves its loan history. Active borrows must be returned first."
         confirmLabel="Delete book"
         danger
         busy={busy}

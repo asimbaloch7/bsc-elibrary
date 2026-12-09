@@ -1,5 +1,9 @@
 export function friendlyAuthError(error) {
   const code = error?.code || '';
+  if(code==='auth/popup-blocked')return 'Allow popups for this site and try Google sign-in again.';
+  if(code==='auth/unauthorized-domain')return 'Authorize this domain in Firebase Authentication.';
+  if(code==='auth/operation-not-allowed')return 'Enable this provider in Firebase Authentication.';
+  if(code==='auth/popup-closed-by-user')return 'Google sign-in cancelled.';
   if (
     code.includes('invalid-credential') ||
     code.includes('wrong-password') ||

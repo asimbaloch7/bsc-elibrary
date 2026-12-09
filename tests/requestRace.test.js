@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {assertPending} from '../src/lib/requestLogic.js';
+test('staff and student cannot act on a replaced request from a stale screen',()=>{const old={seconds:1,nanoseconds:1},current={studentId:'s',bookId:'b',status:'pending',requestedAt:{seconds:1,nanoseconds:2}};assert.throws(()=>assertPending(current,'s','b',old),/changed/);assert.doesNotThrow(()=>assertPending(current,'s','b',current.requestedAt));assert.doesNotThrow(()=>assertPending(current,'s','b'));});

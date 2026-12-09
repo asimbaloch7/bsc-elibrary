@@ -1,3 +1,7 @@
+# BSC E-Library
+
+The original React/Vite library portal, connected to Firebase Authentication and Cloud Firestore. See [production setup](PRODUCTION_SETUP.md) for local development, authentication, rules deployment, Cloudflare Pages, compatibility notes and acceptance checks.
+
 # BSC-Peshawar — Student E-Library
 
 A borrow-and-return library for the Baloch Students Council, Peshawar. Students browse the catalog, see who currently holds a copy, and track due dates. Admins manage stock and issue or return physical books.
