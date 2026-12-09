@@ -26,6 +26,39 @@ service cloud.firestore {
    allow update: if staff()||(active()&&resource.data.studentId==request.auth.uid&&resource.data.status=='borrowed'&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readingPercent','readingUpdatedAt','completedAt'])&&request.resource.data.readingPercent is int&&request.resource.data.readingPercent>=0&&request.resource.data.readingPercent<=100&&request.resource.data.readingUpdatedAt==request.time&&((request.resource.data.readingPercent==100&&(request.resource.data.completedAt==request.time||request.resource.data.completedAt==resource.data.get('completedAt',null)&&request.resource.data.completedAt is timestamp))||(request.resource.data.readingPercent<100&&request.resource.data.completedAt==null)));
    allow delete: if false;
   }
+  match /bookRequests/{id}{
+   function student(){return active()&&get(userPath()).data.role=='student';}
+   function validSubmission(d){
+    return student()&&d.keys().hasAll(['studentId','studentName','bookId','bookTitle','status','requestedAt','decidedAt','decidedBy','loanId'])
+     &&d.keys().hasOnly(['studentId','studentName','bookId','bookTitle','status','requestedAt','decidedAt','decidedBy','loanId'])
+     &&d.studentId==request.auth.uid&&d.bookId is string&&d.bookId.size()>0&&id==d.studentId+'_'+d.bookId
+     &&d.studentName==get(userPath()).data.name&&d.status=='pending'&&d.requestedAt==request.time
+     &&d.decidedAt==null&&d.decidedBy==null&&d.loanId==null
+     &&exists(/databases/$(database)/documents/books/$(d.bookId))
+     &&get(/databases/$(database)/documents/books/$(d.bookId)).data.get('archived',false)==false
+     &&d.bookTitle==get(/databases/$(database)/documents/books/$(d.bookId)).data.title
+     &&!exists(/databases/$(database)/documents/loanLocks/$(id));
+   }
+   function decision(d){
+    return resource.data.status=='pending'
+     &&d.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt','decidedBy','loanId'])
+     &&d.decidedAt==request.time&&d.decidedBy==request.auth.uid;
+   }
+   function linkedLoan(d){
+    return d.loanId is string
+     &&!exists(/databases/$(database)/documents/borrowRecords/$(d.loanId))
+     &&getAfter(/databases/$(database)/documents/borrowRecords/$(d.loanId)).data.studentId==resource.data.studentId
+     &&getAfter(/databases/$(database)/documents/borrowRecords/$(d.loanId)).data.bookId==resource.data.bookId
+     &&getAfter(/databases/$(database)/documents/borrowRecords/$(d.loanId)).data.status=='borrowed';
+   }
+   allow get: if staff()||(active()&&((resource!=null&&resource.data.studentId==request.auth.uid)||(resource==null&&id.matches(request.auth.uid+'_.*'))));
+   allow list: if staff()||(active()&&resource.data.studentId==request.auth.uid);
+   allow create: if validSubmission(request.resource.data);
+   allow update: if (student()&&resource.data.studentId==request.auth.uid&&resource.data.status in ['cancelled','declined','issued']&&validSubmission(request.resource.data))
+    ||(student()&&resource.data.studentId==request.auth.uid&&decision(request.resource.data)&&request.resource.data.status=='cancelled'&&request.resource.data.loanId==null)
+    ||(staff()&&decision(request.resource.data)&&((request.resource.data.status=='declined'&&request.resource.data.loanId==null)||(request.resource.data.status=='issued'&&linkedLoan(request.resource.data))));
+   allow delete: if false;
+  }
   match /loanLocks/{id}{allow read,create,update,delete: if staff();}
   match /categories/{id}{allow read: if active();allow create: if staff()&&request.resource.data.keys().hasOnly(['name'])&&short(request.resource.data.name,100)&&request.resource.data.name.size()>0;allow update,delete: if false;}
   match /settings/{id}{allow read: if active();allow write: if admin() && id!='categoryDirectory';}

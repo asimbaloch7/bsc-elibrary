@@ -4,7 +4,7 @@ import {BookOpen,Library,ClipboardList,LogOut,Menu,X,ChevronDown,User,LayoutDash
 import logo from '../assets/logo.png';
 import {useAuth} from '../context/AuthContext';
 const catalog={to:'/',label:'Explore books',icon:Library};
-const staffGroups=[{label:'Library',icon:BookOpen,items:[{to:'/admin/books',label:'Manage books',icon:BookOpen},{to:'/admin/categories',label:'Categories',icon:FolderOpen}]},{label:'Circulation',icon:ClipboardList,items:[{to:'/admin/issue',label:'Issue book',icon:PlusCircle},{to:'/admin/activity',label:'Borrow activity',icon:ClipboardList}]}];
+const staffGroups=[{label:'Library',icon:BookOpen,items:[{to:'/admin/books',label:'Manage books',icon:BookOpen},{to:'/admin/categories',label:'Categories',icon:FolderOpen}]},{label:'Circulation',icon:ClipboardList,items:[{to:'/admin/requests',label:'Book requests',icon:ClipboardList},{to:'/admin/issue',label:'Issue book',icon:PlusCircle},{to:'/admin/activity',label:'Borrow activity',icon:ClipboardList}]}];
 function NavItem({item,close}){const Icon=item.icon;return <NavLink end={item.to==='/'} to={item.to} onClick={close} className={({isActive})=>'nav-item'+(isActive?' is-active':'')}><Icon size={17} aria-hidden="true"/><span>{item.label}</span></NavLink>;}
 export function Navbar(){
  const {profile,logout,isAdmin}=useAuth();const navigate=useNavigate(),location=useLocation();const [open,setOpen]=useState(false),[menu,setMenu]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);const root=useRef(null);

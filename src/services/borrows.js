@@ -14,7 +14,8 @@ import {
 } from 'firebase/firestore';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { addDays, getEffectiveStatus } from '../lib/dates';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
+import {requestKey,assertPending} from '../lib/requestLogic.js';
 import { mapDoc } from './users';
 import {closeInventory} from '../lib/libraryLogic.js';
 import {isMissingIndex,FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
@@ -65,11 +66,12 @@ export function subscribeToStudentBorrows(studentId,onChange,onError,{history=fa
  });
  return ()=>{stopped=true;primary();fallback();};
 }
-export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS }) {
+export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS, requirePendingRequest=false }) {
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
   const lockRef=doc(db,'loanLocks',student.id+'_'+book.id);
   const studentRef=doc(db,'users',student.id);
+  const requestRef=doc(db,'bookRequests',requestKey(student.id,book.id));
   if(!Number.isInteger(loanPeriodDays)||loanPeriodDays<1||loanPeriodDays>365)throw Error('Loan duration must be 1–365 days.');
 
   const activeForStudent = await getDocs(
@@ -86,7 +88,9 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
   }
 
   await runTransaction(db, async (transaction) => {
-    const [bookSnap,studentSnap,lockSnap]=await Promise.all([transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef)]);
+    const [bookSnap,studentSnap,lockSnap,requestSnap]=await Promise.all([transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef),transaction.get(requestRef)]);
+    const request=requestSnap.data();
+    if(requirePendingRequest||request?.status==='pending')assertPending(request,student.id,book.id);
     if(lockSnap.exists())throw Error('This student already has this title.');
     if(!studentSnap.exists()||studentSnap.data().role!=='student'||(studentSnap.data().status||'active')!=='active')throw Error('Student account is not active.');
     if (!bookSnap.exists()||bookSnap.data().archived) throw new Error('That book is no longer in the catalog.');
@@ -113,6 +117,7 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
       returnDate: null,
       status: 'borrowed',
     });
+    if(request?.status==='pending')transaction.update(requestRef,{status:'issued',decidedAt:serverTimestamp(),decidedBy:auth.currentUser.uid,loanId:borrowRef.id});
   });
 }
 

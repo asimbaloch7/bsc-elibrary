@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+const AdminRequests=lazy(()=>import('./pages/AdminRequests').then(m=>({default:m.AdminRequests})));
 const AdminActivity=lazy(()=>import('./pages/AdminActivity').then(m=>({default:m.AdminActivity})));
 const AdminBookForm=lazy(()=>import('./pages/AdminBookForm').then(m=>({default:m.AdminBookForm})));
 const AdminBooks=lazy(()=>import('./pages/AdminBooks').then(m=>({default:m.AdminBooks})));
@@ -51,6 +52,7 @@ export default function App() {
             >
               <Route path="/" element={<Catalog />} />
               <Route path="/profile" element={<Profile/>}/>
+              <Route path="/admin/requests" element={<ProtectedRoute role="admin"><AdminRequests/></ProtectedRoute>}/>
               <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><Dashboard/></ProtectedRoute>}/>
               <Route path="/admin/members" element={<ProtectedRoute role="admin"><Members/></ProtectedRoute>}/>
               <Route path="/admin/categories" element={<ProtectedRoute role="admin"><Categories/></ProtectedRoute>}/>

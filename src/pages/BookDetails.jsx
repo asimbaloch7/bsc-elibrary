@@ -4,6 +4,7 @@ import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
+import {RequestBookButton} from '../components/BookRequests';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +15,7 @@ import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } fro
 
 export function BookDetails() {
   const { bookId } = useParams();
-  const { isAdmin } = useAuth();
+  const { isAdmin,isStudent } = useAuth();
   const {label}=useCategories();
   const toast = useToast();
   const navigate = useNavigate();
@@ -109,6 +110,7 @@ export function BookDetails() {
           </div>
           <p className="description">{book.description || 'No description yet.'}</p>
 
+          {isStudent&&<RequestBookButton key={book.id} book={book}/>}
           {isAdmin && (
             <div className="action-row">
               <Link to={`/admin/issue?bookId=${book.id}`} className="btn btn-primary">

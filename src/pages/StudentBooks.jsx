@@ -4,6 +4,7 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import {RequestList} from '../components/BookRequests';
 import {libraryError} from '../lib/firestoreErrors.js';
 import { readingProgress } from '../lib/libraryLogic.js';
 import { setReadingProgress, countStudentReadings } from '../services/library';
@@ -97,6 +98,7 @@ export function StudentBooks() {
         )}
       </section>
 
+      <RequestList/>
       <section className="panel">
         <h2>Borrow history</h2>
         {!historyReady?<p>Loading history…</p>:historyError?<p>Borrow history could not be loaded.</p>:history.length === 0 ? (
