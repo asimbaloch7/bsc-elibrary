@@ -4,6 +4,7 @@ import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
+import {useCategories} from '../context/CategoriesContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatDate } from '../lib/dates';
@@ -13,6 +14,7 @@ import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } fro
 export function BookDetails() {
   const { bookId } = useParams();
   const { isAdmin } = useAuth();
+  const {label}=useCategories();
   const toast = useToast();
   const navigate = useNavigate();
   const [book, setBook] = useState(null);
@@ -89,7 +91,7 @@ export function BookDetails() {
         </div>
 
         <div className="detail-body">
-          <p className="eyebrow">{book.category}</p>
+          <p className="eyebrow">{label(book.category)}</p>
           <h1>{book.title}</h1>
           <p className="lead">by {book.author}</p>
           {book.isbn && <p className="muted">ISBN {book.isbn}</p>}

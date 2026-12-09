@@ -4,15 +4,15 @@ import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useToast } from '../context/ToastContext';
 import { compressCover } from '../lib/covers';
-import { CATEGORIES } from '../lib/config';
-import { subscribeCategories } from '../services/library';
+import {useCategories} from '../context/CategoriesContext';
+import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
 
 const emptyForm = {
   title: '',
   author: '',
   isbn: '',
-  category: CATEGORIES[0],
+  category: UNCATEGORIZED,
   description: '',
   totalCopies: 1,
 };
@@ -23,8 +23,7 @@ export function AdminBookForm() {
   const toast = useToast();
   const navigate = useNavigate();
   const [form, setForm] = useState(emptyForm);
-  const [categories,setCategories]=useState(CATEGORIES);
-  useEffect(()=>subscribeCategories(setCategories,err=>toast.error(err.message)),[toast]);
+  const {options,ready,error,activeValue}=useCategories();
   const [existing, setExisting] = useState(null);
   const [file, setFile] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -46,7 +45,7 @@ export function AdminBookForm() {
         title: book.title || '',
         author: book.author || '',
         isbn: book.isbn || '',
-        category: book.category || CATEGORIES[0],
+        category: book.category || UNCATEGORIZED,
         description: book.description || '',
         totalCopies: book.totalCopies ?? 1,
       });
@@ -80,8 +79,10 @@ export function AdminBookForm() {
         setProgress(80);
       }
 
+      if(!ready)throw Error('Categories are not ready. Try again.');
       const payload = {
         ...form,
+        category:activeValue(form.category),
         totalCopies: Number(form.totalCopies),
         coverImageUrl,
         coverImagePublicId,
@@ -121,6 +122,7 @@ export function AdminBookForm() {
         </div>
       </header>
 
+      {error&&<p className="banner banner-error">{error}</p>}
       <form className="panel form-grid" onSubmit={handleSubmit}>
         <ImageUpload
           file={file}
@@ -144,10 +146,10 @@ export function AdminBookForm() {
         </label>
         <label>
           Category
-          <select value={form.category} onChange={update('category')}>
-            {[...new Set([...categories,form.category])].map((item) => (
-              <option key={item} value={item}>
-                {item}
+          <select disabled={!ready||busy} value={activeValue(form.category)} onChange={update('category')}>
+            {options.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.name}
               </option>
             ))}
           </select>
@@ -171,7 +173,7 @@ export function AdminBookForm() {
           <Link to="/admin/books" className="btn btn-ghost">
             Cancel
           </Link>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy||!ready}>
             {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add book'}
           </button>
         </div>

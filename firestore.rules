@@ -27,6 +27,7 @@ service cloud.firestore {
   }
   match /loanLocks/{id}{allow read,create,update,delete: if staff();}
   match /categories/{id}{allow read: if active();allow create: if staff()&&request.resource.data.keys().hasOnly(['name'])&&short(request.resource.data.name,100)&&request.resource.data.name.size()>0;allow update,delete: if false;}
-  match /settings/{id}{allow read: if active();allow write: if admin();}
+  match /settings/{id}{allow read: if active();allow write: if admin() && id!='categoryDirectory';}
+  match /settings/categoryDirectory {allow read: if active();allow create,update: if staff()&&request.resource.data.keys().hasOnly(['entries'])&&request.resource.data.entries is list&&request.resource.data.entries.size()<=300;allow delete: if false;}
  }
 }

@@ -7,16 +7,14 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
-import { CATEGORIES } from '../lib/config';
-import { subscribeCategories } from '../services/library';
+import {useCategories} from '../context/CategoriesContext';
 import { deleteBook, restoreBook, matchesBookSearch, subscribeToBooks } from '../services/books';
 import { bookHasActiveBorrows } from '../services/borrows';
 
 export function AdminBooks() {
   const toast = useToast();
   const [books, setBooks] = useState([]);
-  const [categories,setCategories]=useState(CATEGORIES);
-  useEffect(()=>subscribeCategories(setCategories,console.error),[]);
+  const {options,label,activeValue}=useCategories();
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -36,13 +34,13 @@ export function AdminBooks() {
   const filtered = useMemo(() => {
     return books.filter((book) => {
       if (Boolean(book.archived)!==showArchived) return false;
-      if (!matchesBookSearch(book, search)) return false;
-      if (category !== 'all' && book.category !== category) return false;
+      if (!matchesBookSearch({...book,category:label(book.category)}, search)) return false;
+      if (category !== 'all' && activeValue(book.category) !== category) return false;
       if (availability === 'available' && Number(book.availableCopies) < 1) return false;
       if (availability === 'out' && Number(book.availableCopies) > 0) return false;
       return true;
     });
-  }, [books, search, category, availability,showArchived]);
+  }, [books, search, category, availability,showArchived,label,activeValue]);
 
   async function handleDelete() {
     setBusy(true);
@@ -81,9 +79,9 @@ export function AdminBooks() {
         <SearchBar value={search} onChange={setSearch} placeholder="Search title, author, or ISBN" />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="all">All categories</option>
-          {[...new Set([...categories,...books.map(b=>b.category)])].sort().map((item) => (
-            <option key={item} value={item}>
-              {item}
+          {options.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.name}
             </option>
           ))}
         </select>
@@ -134,7 +132,7 @@ export function AdminBooks() {
                       </span>
                     </Link>
                   </td>
-                  <td>{book.category}</td>
+                  <td>{label(book.category)}</td>
                   <td>
                     {book.availableCopies} / {book.totalCopies}
                   </td>
