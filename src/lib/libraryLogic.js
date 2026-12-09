@@ -4,17 +4,31 @@ export function todayPKT(){return new Date(Date.now()+18000000).toISOString().sl
 // Completion is defined as a normal return, once per loan, not per title.
 export const isCompletedReading=record=>record.status==='returned';
 export function readingProgress(record){return isCompletedReading(record)?100:Number(record.readingPercent)||0;}
-export function createReportAccumulator(){
+export function createReportAccumulator(bounds){
  const people=new Map(),titles=new Map();
- let issued=0,returned=0,lost=0,damaged=0;
- function person(r){let p=people.get(r.studentId);if(!p){p={id:r.studentId,name:r.studentName||r.studentId,issued:0,returned:0,completed:0};people.set(r.studentId,p);}return p;}
+ let issued=0,returned=0,lost=0,damaged=0,carriedIn=0,unknownIssueDate=0;
+ function person(r){let p=people.get(r.studentId);if(!p){p={id:r.studentId,name:r.studentName||r.studentId,issued:0,returned:0,completed:0,carriedIn:0,unknownIssueDate:0,lost:0,damaged:0};people.set(r.studentId,p);}return p;}
  return {
   issue(r){issued++;person(r).issued++;let b=titles.get(r.bookId);if(!b){b={title:r.bookTitle,count:0};titles.set(r.bookId,b);}b.count++;},
-  close(r){if(isCompletedReading(r)){returned++;const p=person(r);p.returned++;p.completed++;}else if(r.status==='lost')lost++;else if(r.status==='damaged')damaged++;},
-  result(){return {issued,returned,completed:returned,lost,damaged,students:[...people.values()].sort((a,b)=>b.completed-a.completed||b.issued-a.issued||String(a.name).localeCompare(String(b.name))),titles:[...titles.values()].sort((a,b)=>b.count-a.count)};}
+  close(r){
+   if(!['returned','lost','damaged'].includes(r.status))return;
+   const p=person(r);
+   if(bounds){
+    const t=r.borrowDate?.toMillis?.();
+    if(!Number.isFinite(t)||t>=+bounds[1]){p.unknownIssueDate++;unknownIssueDate++;}
+    else if(t<+bounds[0]){p.carriedIn++;carriedIn++;}
+   }
+   if(isCompletedReading(r)){returned++;p.returned++;p.completed++;}
+   else if(r.status==='lost'){lost++;p.lost++;}
+   else {damaged++;p.damaged++;}
+  },
+  result(){return {issued,returned,completed:returned,lost,damaged,carriedIn,unknownIssueDate,activityLoans:issued+carriedIn+unknownIssueDate,students:[...people.values()].map(p=>({...p,activityLoans:p.issued+p.carriedIn+p.unknownIssueDate})).sort((a,b)=>b.completed-a.completed||b.issued-a.issued||String(a.name).localeCompare(String(b.name))),titles:[...titles.values()].sort((a,b)=>b.count-a.count)};}
  };
 }
-export function summarize(issued,closed){const acc=createReportAccumulator();for(const r of issued)acc.issue(r);for(const r of closed)acc.close(r);return acc.result();}
+export function summarize(issued,closed,bounds){const acc=createReportAccumulator(bounds);for(const r of issued)acc.issue(r);for(const r of closed)acc.close(r);return acc.result();}
 export function csv(rows){return rows.map(row=>row.map(v=>{let s=String(v??'');if(/^\s*[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(',')).join('\r\n');}
 
 export function closeInventory(book,condition){if(!['returned','lost','damaged'].includes(condition))throw Error('Invalid return condition.');const total=Number(book.totalCopies),available=Number(book.availableCopies);if(!Number.isInteger(total)||!Number.isInteger(available)||available<0||available>=total)throw Error('Inventory mismatch.');return {totalCopies:total-(condition==='returned'?0:1),availableCopies:available+(condition==='returned'?1:0)};}
+
+// Keep identities separate by Firebase UID; never merge equal display names.
+export function attachMemberIdentities(report,members){const byId=new Map(members.map(m=>[m.id,m]));return {...report,students:report.students.map(p=>{const m=byId.get(p.id);return {...p,name:m?.name||p.name,email:m?.email||'',identityLabel:m?.email||'Account ID: '+p.id};})};}

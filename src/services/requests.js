@@ -1,4 +1,4 @@
-import {collection,doc,query,where,orderBy,limit,onSnapshot,getDocs,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,query,where,orderBy,limit,onSnapshot,getDocsFromServer,runTransaction,serverTimestamp,setDoc} from 'firebase/firestore';
 import {db} from '../lib/firebase';
 import {mapDoc} from './users';
 import {FALLBACK_MAX} from '../lib/firestoreErrors.js';
@@ -6,16 +6,17 @@ import {listenWithIndexFallback,selectRequests} from '../lib/indexFallback.js';
 import {requestKey,assertRequestable,assertPending} from '../lib/requestLogic.js';
 const requestRef=(uid,bookId)=>doc(db,'bookRequests',requestKey(uid,bookId));
 export function watchBookRequest(uid,bookId,next,error){return onSnapshot(requestRef(uid,bookId),s=>next(s.exists()?mapDoc(s):null),error);}
-export async function requestBook(uid,bookId){
- const ref=requestRef(uid,bookId),bookRef=doc(db,'books',bookId),studentRef=doc(db,'users',uid);
- // Includes pre-lock legacy loans. The transaction and rules also guard against new active locks.
- const active=await getDocs(query(collection(db,'borrowRecords'),where('studentId','==',uid),where('bookId','==',bookId),where('status','==','borrowed'),limit(1)));
+// The detail page already has the book and verified member profile. Rules
+// validate their current server values, lock absence, and request state at write time.
+export async function requestBook(uid,book,student,existing){
+ const bookId=book.id,ref=requestRef(uid,bookId);
+ assertRequestable(existing,book,student);
+ if(student.id!==uid)throw Error('Your library session changed. Sign in again.');
+ // Retain the legacy check for active loans created before loanLocks existed.
+ const active=await getDocsFromServer(query(collection(db,'borrowRecords'),where('studentId','==',uid),where('bookId','==',bookId),where('status','==','borrowed'),limit(1)));
  if(!active.empty)throw Error('You already have an active loan for this title.');
- await runTransaction(db,async tx=>{
-  const [old,b,s]=await Promise.all([tx.get(ref),tx.get(bookRef),tx.get(studentRef)]);
-  assertRequestable(old.data(),b.data(),s.data());
-  tx.set(ref,{studentId:uid,studentName:s.data().name,bookId,bookTitle:b.data().title,status:'pending',requestedAt:serverTimestamp(),decidedAt:null,decidedBy:null,loanId:null});
- });
+ // One write; rules deny duplicate pending submissions and concurrent active locks.
+ await setDoc(ref,{studentId:uid,studentName:student.name,bookId,bookTitle:book.title,status:'pending',requestedAt:serverTimestamp(),decidedAt:null,decidedBy:null,loanId:null});
 }
 export function subscribeRequests(next,error,{uid=null,size=30}={}){
  const scope=query(collection(db,'bookRequests'),uid?where('studentId','==',uid):where('status','==','pending'));

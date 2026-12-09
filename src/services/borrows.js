@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   query,
   runTransaction,
@@ -66,29 +67,23 @@ export function subscribeToStudentBorrows(studentId,onChange,onError,{history=fa
   select:rows=>selectStudentRecords(rows,{history,size}),next:onChange,error:onError
  });
 }
-export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS, requirePendingRequest=false,expectedRequestedAt }) {
+export async function issueBook({ book, student, loanPeriodDays, requirePendingRequest=false,expectedRequestedAt }) {
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
   const lockRef=doc(db,'loanLocks',student.id+'_'+book.id);
   const studentRef=doc(db,'users',student.id);
   const requestRef=doc(db,'bookRequests',requestKey(student.id,book.id));
-  if(!Number.isInteger(loanPeriodDays)||loanPeriodDays<1||loanPeriodDays>365)throw Error('Loan duration must be 1–365 days.');
-
-  const activeForStudent = await getDocs(
-    query(
-      collection(db, 'borrowRecords'),
-      where('bookId', '==', book.id),
-      where('studentId', '==', student.id),
-      where('status', '==', 'borrowed'),
-      limit(1),
-    ),
-  );
-  if (!activeForStudent.empty) {
-    throw new Error(`${student.name} already has an active copy of this book.`);
-  }
-
+  // Fetch default settings once per operation; overlap with the legacy check
+  // and transaction reads. Retain all stock and duplicate-loan checks.
+  const daysPromise=loanPeriodDays===undefined?getLoanPeriodDays():Promise.resolve(loanPeriodDays);
   await runTransaction(db, async (transaction) => {
-    const [bookSnap,studentSnap,lockSnap,requestSnap]=await Promise.all([transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef),transaction.get(requestRef)]);
+    const [bookSnap,studentSnap,lockSnap,requestSnap,activeForStudent,days]=await Promise.all([
+      transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef),transaction.get(requestRef),
+      getDocsFromServer(query(collection(db,'borrowRecords'),where('bookId','==',book.id),where('studentId','==',student.id),where('status','==','borrowed'),limit(1))),
+      daysPromise
+    ]);
+    if(!Number.isInteger(days)||days<1||days>365)throw Error('Loan duration must be 1–365 days.');
+    if(!activeForStudent.empty)throw Error('This student already has an active copy of this book.');
     const request=requestSnap.data();
     if(requirePendingRequest||request?.status==='pending')assertPending(request,student.id,book.id,requirePendingRequest?expectedRequestedAt:undefined);
     if(lockSnap.exists())throw Error('This student already has this title.');
@@ -101,7 +96,7 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
     }
 
     const now = Timestamp.now();
-    const dueDate = Timestamp.fromDate(addDays(now.toDate(), loanPeriodDays));
+    const dueDate = Timestamp.fromDate(addDays(now.toDate(), days));
 
     transaction.update(bookRef, {
       availableCopies: Number(data.availableCopies) - 1,
@@ -116,6 +111,8 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
       dueDate,
       returnDate: null,
       status: 'borrowed',
+      issueSource:request?.status==='pending'?'request':'direct',
+      ...(request?.status==='pending'?{requestId:requestRef.id}:{}),
     });
     if(request?.status==='pending')transaction.update(requestRef,{status:'issued',decidedAt:serverTimestamp(),decidedBy:auth.currentUser.uid,loanId:borrowRef.id});
   });

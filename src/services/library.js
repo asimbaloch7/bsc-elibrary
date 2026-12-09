@@ -1,22 +1,22 @@
-import {collection,doc,query,where,limit,getDocs,getCountFromServer,runTransaction,serverTimestamp,Timestamp,orderBy,startAfter} from 'firebase/firestore';
+import {collection,doc,query,where,limit,getDocs,getDocsFromServer,getCountFromServer,runTransaction,serverTimestamp,Timestamp,orderBy,startAfter} from 'firebase/firestore';
 import {db} from '../lib/firebase';import {mapDoc} from './users';import {isMissingIndex,FALLBACK_MAX} from '../lib/firestoreErrors.js';
-import {periodBounds,createReportAccumulator} from '../lib/libraryLogic.js';
+import {periodBounds,createReportAccumulator,attachMemberIdentities} from '../lib/libraryLogic.js';
 export async function setReadingProgress(record,percent){if(!Number.isInteger(percent)||percent<0||percent>100)throw Error('Progress must be 0–100.');const ref=doc(db,'borrowRecords',record.id);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(!s.exists())throw Error('Loan not found.');const r=s.data();if(r.status!=='borrowed')throw Error('Only active loans can change reading progress.');tx.update(ref,{readingPercent:percent,readingUpdatedAt:serverTimestamp(),completedAt:percent===100?(r.completedAt||serverTimestamp()):null});});}
 // Each query reads only the requested date range; cursor batches bound memory.
 export async function getReport(period,date){
- const [start,end]=periodBounds(period,date),records=collection(db,'borrowRecords'),acc=createReportAccumulator();
+ const [start,end]=periodBounds(period,date),records=collection(db,'borrowRecords'),acc=createReportAccumulator([start,end]);
  async function scan(field,consume){
   let cursor=null;
   while(true){
-   const snap=await getDocs(query(records,where(field,'>=',Timestamp.fromDate(start)),where(field,'<',Timestamp.fromDate(end)),orderBy(field),...(cursor?[startAfter(cursor)]:[]),limit(250)));
+   const snap=await getDocsFromServer(query(records,where(field,'>=',Timestamp.fromDate(start)),where(field,'<',Timestamp.fromDate(end)),orderBy(field),...(cursor?[startAfter(cursor)]:[]),limit(250)));
    for(const item of snap.docs)consume(item.data());
    if(snap.size<250)break;
    cursor=snap.docs[snap.docs.length-1];
   }
  }
  // Do not query manual completion timestamps: returns already define completion.
- await Promise.all([scan('borrowDate',r=>acc.issue(r)),scan('returnDate',r=>acc.close(r))]);
- return {...acc.result(),start,end};
+ const [, ,members]=await Promise.all([scan('borrowDate',r=>acc.issue(r)),scan('returnDate',r=>acc.close(r)),getDocsFromServer(collection(db,'users'))]);
+ return {...attachMemberIdentities(acc.result(),members.docs.map(mapDoc)),start,end};
 }
 export async function getDashboard(){
  const count=async(c,...w)=>(await getCountFromServer(query(collection(db,c),...w))).data().count;
