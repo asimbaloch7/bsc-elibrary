@@ -1,6 +1,26 @@
-import {collection,doc,query,where,limit,getDocs,getCountFromServer,runTransaction,serverTimestamp,Timestamp} from 'firebase/firestore';
-import {db} from '../lib/firebase';import {mapDoc} from './users';import {periodBounds,summarize} from '../lib/libraryLogic.js';
-export async function setReadingProgress(record,percent){if(!Number.isInteger(percent)||percent<0||percent>100)throw Error('Progress must be 0–100.');const ref=doc(db,'borrowRecords',record.id);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(!s.exists())throw Error('Loan not found.');const r=s.data();tx.update(ref,{readingPercent:percent,readingUpdatedAt:serverTimestamp(),completedAt:percent===100?(r.completedAt||serverTimestamp()):null});});}
-export async function getReport(period,date){const [start,end]=periodBounds(period,date);const records=collection(db,'borrowRecords');async function range(field){const snap=await getDocs(query(records,where(field,'>=',Timestamp.fromDate(start)),where(field,'<',Timestamp.fromDate(end)),limit(2001)));if(snap.size>2000)throw Error('Report exceeds 2,000 records. Choose a smaller period.');return snap.docs.map(mapDoc);}const [issued,returned,completed]=await Promise.all(['borrowDate','returnDate','completedAt'].map(range));return {...summarize(issued,returned.filter(r=>r.status==='returned'),completed.filter(r=>r.readingPercent===100)),lost:returned.filter(r=>r.status==='lost').length,damaged:returned.filter(r=>r.status==='damaged').length,start,end};}
-export async function getDashboard(){const count=async(c,...w)=>(await getCountFromServer(query(collection(db,c),...w))).data().count;const [allTitles,archived,members,active,overdue]=await Promise.all([count('books'),count('books',where('archived','==',true)),count('users'),count('borrowRecords',where('status','==','borrowed')),count('borrowRecords',where('status','==','borrowed'),where('dueDate','<',Timestamp.now()))]);return {titles:allTitles-archived,members,active,overdue};}
+import {collection,doc,query,where,limit,getDocs,getCountFromServer,runTransaction,serverTimestamp,Timestamp,orderBy,startAfter} from 'firebase/firestore';
+import {db} from '../lib/firebase';import {mapDoc} from './users';import {periodBounds,createReportAccumulator} from '../lib/libraryLogic.js';
+export async function setReadingProgress(record,percent){if(!Number.isInteger(percent)||percent<0||percent>100)throw Error('Progress must be 0–100.');const ref=doc(db,'borrowRecords',record.id);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(!s.exists())throw Error('Loan not found.');const r=s.data();if(r.status!=='borrowed')throw Error('Only active loans can change reading progress.');tx.update(ref,{readingPercent:percent,readingUpdatedAt:serverTimestamp(),completedAt:percent===100?(r.completedAt||serverTimestamp()):null});});}
+// Each query reads only the requested date range; cursor batches bound memory.
+export async function getReport(period,date){
+ const [start,end]=periodBounds(period,date),records=collection(db,'borrowRecords'),acc=createReportAccumulator();
+ async function scan(field,consume){
+  let cursor=null;
+  while(true){
+   const snap=await getDocs(query(records,where(field,'>=',Timestamp.fromDate(start)),where(field,'<',Timestamp.fromDate(end)),orderBy(field),...(cursor?[startAfter(cursor)]:[]),limit(250)));
+   for(const item of snap.docs)consume(item.data());
+   if(snap.size<250)break;
+   cursor=snap.docs[snap.docs.length-1];
+  }
+ }
+ // Do not query manual completion timestamps: returns already define completion.
+ await Promise.all([scan('borrowDate',r=>acc.issue(r)),scan('returnDate',r=>acc.close(r))]);
+ return {...acc.result(),start,end};
+}
+export async function getDashboard(){
+ const count=async(c,...w)=>(await getCountFromServer(query(collection(db,c),...w))).data().count;
+ const [allTitles,archived,members,active,overdue,completed]=await Promise.all([count('books'),count('books',where('archived','==',true)),count('users'),count('borrowRecords',where('status','==','borrowed')),count('borrowRecords',where('status','==','borrowed'),where('dueDate','<',Timestamp.now())),count('borrowRecords',where('status','==','returned'))]);
+ return {titles:allTitles-archived,members,active,overdue,completed};
+}
+export async function countStudentReadings(uid){return (await getCountFromServer(query(collection(db,'borrowRecords'),where('studentId','==',uid),where('status','==','returned')))).data().count;}
 export async function memberRecords(uid){const s=await getDocs(query(collection(db,'borrowRecords'),where('studentId','==',uid),limit(2001)));if(s.size>2000)throw Error('Member history exceeds 2,000 records.');return s.docs.map(mapDoc);}

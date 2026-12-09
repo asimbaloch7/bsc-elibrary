@@ -132,6 +132,7 @@ export async function returnBook(recordId, condition='returned') {
     transaction.update(recordRef, {
       returnDate: serverTimestamp(),
       status: condition,
+      ...(condition==='returned'?{readingPercent:100,readingUpdatedAt:serverTimestamp(),completedAt:serverTimestamp()}:{}),
     });
 
     if (bookSnap.exists()) {

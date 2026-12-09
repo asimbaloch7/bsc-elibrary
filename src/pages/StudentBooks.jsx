@@ -4,7 +4,8 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
-import { setReadingProgress } from '../services/library';
+import { readingProgress } from '../lib/libraryLogic.js';
+import { setReadingProgress, countStudentReadings } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
 import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
 
@@ -14,8 +15,10 @@ export function StudentBooks() {
   const [loading, setLoading] = useState(true);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
+  const [readCount,setReadCount]=useState(null);
+  const [countError,setCountError]=useState('');
   async function progress(record,percent){setBusy(record.id);setError('');try{await setReadingProgress(record,percent);}catch(e){setError(e.message);}finally{setBusy('');}}
-  const control=record=><label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={busy===record.id} value={record.readingPercent||0} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,record.readingPercent||0])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
+  const control=record=>record.status!=='borrowed'?<span>{readingProgress(record)}%</span>:<label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={busy===record.id} value={record.readingPercent||0} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,record.readingPercent||0])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
 
   useEffect(() => {
     if (!user) return undefined;
@@ -34,6 +37,7 @@ export function StudentBooks() {
     };
   }, [records]);
 
+  useEffect(()=>{if(!user?.uid||loading)return;let active=true;countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(e.message);});return()=>{active=false;};},[user?.uid,loading,records]);
   if (loading) return <LoadingSpinner label="Loading your shelf…" />;
 
   return (
@@ -47,6 +51,8 @@ export function StudentBooks() {
       </header>
 
       {error&&<p className="banner banner-error">{error}</p>}
+      {countError&&<p className="banner banner-error">{countError}</p>}
+      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
       <section className="panel">
         <h2>Currently borrowed</h2>
         {current.length === 0 ? (
