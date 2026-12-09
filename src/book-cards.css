@@ -1,0 +1,202 @@
+/* Chai UI CourseCard / CardGrid adaptation for a physical book library.
+   Loaded after the previous global styles so mobile and desktop rules agree. */
+.library-book-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:20px;
+  align-items:stretch;
+}
+.library-book-grid .library-book-card {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  height:100%;
+  padding:12px;
+  border:1px solid #dce5df;
+  border-radius:18px;
+  background:#fff;
+  box-shadow:0 3px 12px rgba(23,36,31,.045);
+  transition:box-shadow .18s ease,border-color .18s ease;
+}
+.library-book-grid .library-book-card:hover {
+  transform:none;
+  border-color:#a1bda9;
+  box-shadow:0 8px 24px rgba(23,36,31,.09);
+}
+.library-book-grid .library-book-card:focus-visible {
+  outline:3px solid #2b8065;
+  outline-offset:3px;
+}
+.library-book-grid .library-card-media {
+  position:relative;
+  isolation:isolate;
+  display:grid;
+  place-items:center;
+  width:100%;
+  height:clamp(245px,64vw,340px);
+  aspect-ratio:auto;
+  overflow:hidden;
+  padding:24px 20px 18px;
+  border:1px solid #e4ebe6;
+  border-radius:12px;
+  background:linear-gradient(145deg,#f4f6f3,#e8eeea);
+}
+.library-book-grid .library-card-media img {
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  object-fit:contain;
+  object-position:center;
+  border-radius:4px;
+}
+.library-book-grid .library-cover-placeholder {
+  height:100%;
+  width:min(100%,190px);
+  min-height:0;
+  padding:22px 15px;
+  border-radius:7px;
+  background:#dce9e0;
+  color:#285843;
+  box-shadow:0 5px 15px #173e2314;
+}
+.library-cover-placeholder span {
+  display:-webkit-box;
+  -webkit-line-clamp:4;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  font-size:1rem;
+  line-height:1.4;
+}
+.library-card-status {
+  position:absolute;
+  top:10px;
+  left:10px;
+  z-index:1;
+}
+.library-book-grid .library-card-status .badge {
+  position:static;
+  font-size:.76rem;
+  padding:5px 10px;
+  box-shadow:0 1px 5px #17241f12;
+  border:1px solid #fff9;
+}
+.library-book-grid .library-card-body {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  gap:16px;
+  padding:16px 5px 5px;
+  min-width:0;
+}
+.library-card-heading {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:7px;
+}
+.library-category-chip {
+  display:inline-block;
+  max-width:100%;
+  padding:4px 10px;
+  border:1px solid #dce5df;
+  border-radius:7px;
+  background:#f6f8f6;
+  color:#496156;
+  font-size:.78rem;
+  font-weight:600;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+.library-book-grid .library-card-heading h3 {
+  margin:2px 0 0;
+  font-size:1.3rem;
+  font-weight:700;
+  line-height:1.35;
+  letter-spacing:-.025em;
+  overflow-wrap:anywhere;
+}
+.library-book-grid .book-author {
+  font-size:.95rem;
+  line-height:1.5;
+}
+.library-card-description {
+  color:var(--muted);
+  font-size:.875rem;
+  line-height:1.55;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
+.library-card-footer {
+  margin-top:auto;
+  display:grid;
+  gap:12px;
+  padding-top:13px;
+  border-top:1px solid var(--line);
+}
+.library-stock {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-size:.86rem;
+  line-height:1.4;
+  color:var(--muted);
+}
+.library-stock svg {flex:none;color:var(--walnut)}
+.library-stock strong {color:var(--ink);font-weight:650}
+.library-card-action {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  min-height:48px;
+  padding:12px 14px;
+  border-radius:9px;
+  background:var(--walnut);
+  color:#fff;
+  font-size:.92rem;
+  font-weight:600;
+  line-height:1.35;
+}
+.library-book-card:hover .library-card-action {background:var(--walnut-deep)}
+.library-card-action svg {flex:none}
+@media(min-width:768px) {
+  .library-book-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:22px;
+  }
+  .library-book-grid .library-book-card {padding:14px}
+  .library-book-grid .library-card-media {height:clamp(280px,30vw,350px)}
+  .library-book-grid .library-card-body {padding:18px 6px 6px}
+}
+@media(min-width:1200px) {
+  .library-book-grid {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:24px;
+  }
+  .library-book-grid .library-card-media {height:350px}
+  .library-book-grid .library-card-heading h3 {font-size:1.4rem}
+}
+.library-book-grid.book-list {grid-template-columns:minmax(0,1fr)}
+.library-book-grid.book-list .library-book-card {flex-direction:row;gap:16px}
+.library-book-grid.book-list .library-card-media {
+  flex:none;
+  width:clamp(112px,32%,240px);
+  height:230px;
+  align-self:center;
+  padding:12px 8px;
+}
+.library-book-grid.book-list .library-card-body {padding:6px 4px;justify-content:space-between}
+.library-book-grid.book-list .library-card-action {max-width:280px}
+@media(max-width:767px) {
+  .library-book-grid .library-book-card {padding:11px}
+  .library-book-grid.book-list .library-book-card {flex-direction:column;gap:0}
+  .library-book-grid.book-list .library-card-media {width:100%;height:clamp(245px,64vw,340px);padding:24px 20px 18px}
+  .library-book-grid.book-list .library-card-body {padding:16px 5px 5px}
+  .library-book-grid.book-list .library-card-action {max-width:none}
+}
+@media(prefers-reduced-motion:reduce) {
+  .library-book-card {transition:none}
+}
