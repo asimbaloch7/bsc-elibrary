@@ -61,9 +61,7 @@ export default function App() {
               <Route
                 path="/my-books"
                 element={
-                  <ProtectedRoute role="student">
-                    <StudentBooks />
-                  </ProtectedRoute>
+                  <StudentBooks />
                 }
               />
               <Route

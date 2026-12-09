@@ -7,10 +7,13 @@ import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { matchesBookSearch, subscribeToBooks } from '../services/books';
 import { getLoanPeriodDays, issueBook } from '../services/borrows';
 import {libraryError} from '../lib/firestoreErrors.js';
-import { getStudents } from '../services/users';
+import {useAuth} from '../context/AuthContext';
+import { getBorrowers } from '../services/users';
 
 export function AdminIssue() {
   const toast = useToast();
+  const {user}=useAuth();
+  const uid=user?.uid;
   const [params] = useSearchParams();
   const [books, setBooks] = useState([]);
   const [students, setStudents] = useState([]);
@@ -29,10 +32,10 @@ export function AdminIssue() {
       setBooks(next);setBookError('');
       setLoading(false);
     },error=>{setLoading(false);setBookError(libraryError(error));});
-    getStudents().then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
+    getBorrowers(uid).then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
     getLoanPeriodDays().then(days=>{if(mounted)setLoanPeriod(days);});
     return ()=>{mounted=false;unsub();};
-  }, [attempt]);
+  }, [attempt,uid]);
 
   const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
   const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
@@ -55,7 +58,7 @@ export function AdminIssue() {
     event.preventDefault();
     if (bookError||studentError||!studentsReady||busy)return;
     if (!selectedBook || !selectedStudent) {
-      toast.error('Choose both a book and a student.');
+      toast.error('Choose both a book and a borrower.');
       return;
     }
     if (Number(selectedBook.availableCopies) < 1) {
@@ -120,15 +123,16 @@ export function AdminIssue() {
         </section>
 
         <section className="panel">
-          <h2>Choose a student</h2>
+          <h2>Choose a borrower</h2>
+          {studentsReady&&students.some(s=>s.id===uid)&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>{setStudentSearch('');setStudentLimit(30);setSelectedStudentId(uid);}}>Issue to myself</button>}
           <SearchBar
             value={studentSearch}
             onChange={value=>{setStudentSearch(value);setStudentLimit(30);}}
-            placeholder="Type a student name or email"
+            placeholder="Search borrower name or email"
           />
           <div className="choice-list">
-            {studentError?<p>Student list unavailable.</p>:!studentsReady?<p>Loading students…</p>:filteredStudents.length === 0 ? (
-              <p className="muted">No students match that name yet.</p>
+            {studentError?<p>Borrower list unavailable.</p>:!studentsReady?<p>Loading borrowers…</p>:filteredStudents.length === 0 ? (
+              <p className="muted">No eligible borrowers match your search.</p>
             ) : (
               filteredStudents.slice(0,studentLimit).map((student) => (
                 <label
@@ -142,14 +146,14 @@ export function AdminIssue() {
                     onChange={() => setSelectedStudentId(student.id)}
                   />
                   <span>
-                    <strong>{student.name}</strong>
-                    <small>{student.email}</small>
+                    <strong>{student.name}{student.id===uid?' (You)':''}</strong>
+                    <small>{student.email} · {student.role==='secretary'?'Education Secretary':student.role==='admin'?'Administrator':'Student'}</small>
                   </span>
                 </label>
               ))
             )}
           </div>
-          {filteredStudents.length>studentLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setStudentLimit(n=>n+30)}>More students</button>}
+          {filteredStudents.length>studentLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setStudentLimit(n=>n+30)}>More borrowers</button>}
         </section>
 
         <div className="issue-summary panel">
@@ -158,7 +162,7 @@ export function AdminIssue() {
             <strong>Book:</strong> {selectedBook?.title || 'Not selected'}
           </p>
           <p>
-            <strong>Student:</strong> {selectedStudent?.name || 'Not selected'}
+            <strong>Borrower:</strong> {selectedStudent?.name || 'Not selected'}
           </p>
           <button
             type="submit"

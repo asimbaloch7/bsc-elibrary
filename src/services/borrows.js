@@ -18,6 +18,7 @@ import { addDays, getEffectiveStatus } from '../lib/dates';
 import { auth, db } from '../lib/firebase';
 import {requestKey,assertPending} from '../lib/requestLogic.js';
 import { mapDoc } from './users';
+import {canReceiveLoan} from '../lib/borrowerEligibility.js';
 import {closeInventory} from '../lib/libraryLogic.js';
 import {listenWithIndexFallback,selectActivity} from '../lib/indexFallback.js';
 import {FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
@@ -68,6 +69,8 @@ export function subscribeToStudentBorrows(studentId,onChange,onError,{history=fa
  });
 }
 export async function issueBook({ book, student, loanPeriodDays, requirePendingRequest=false,expectedRequestedAt }) {
+  const issuerId=auth.currentUser?.uid;
+  if(!issuerId)throw Error('Sign in before issuing a book.');
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
   const lockRef=doc(db,'loanLocks',student.id+'_'+book.id);
@@ -87,7 +90,8 @@ export async function issueBook({ book, student, loanPeriodDays, requirePendingR
     const request=requestSnap.data();
     if(requirePendingRequest||request?.status==='pending')assertPending(request,student.id,book.id,requirePendingRequest?expectedRequestedAt:undefined);
     if(lockSnap.exists())throw Error('This student already has this title.');
-    if(!studentSnap.exists()||studentSnap.data().role!=='student'||(studentSnap.data().status||'active')!=='active')throw Error('Student account is not active.');
+    if(!studentSnap.exists()||!canReceiveLoan({...studentSnap.data(),id:student.id},issuerId))throw Error('Choose an active student or your own active staff account.');
+    if(auth.currentUser?.uid!==issuerId)throw Error('Your session changed. Sign in again.');
     if (!bookSnap.exists()||bookSnap.data().archived) throw new Error('That book is no longer in the catalog.');
 
     const data = bookSnap.data();
@@ -111,10 +115,12 @@ export async function issueBook({ book, student, loanPeriodDays, requirePendingR
       dueDate,
       returnDate: null,
       status: 'borrowed',
+      issuedBy:issuerId,
+      borrowerRole:studentSnap.data().role,
       issueSource:request?.status==='pending'?'request':'direct',
       ...(request?.status==='pending'?{requestId:requestRef.id}:{}),
     });
-    if(request?.status==='pending')transaction.update(requestRef,{status:'issued',decidedAt:serverTimestamp(),decidedBy:auth.currentUser.uid,loanId:borrowRef.id});
+    if(request?.status==='pending')transaction.update(requestRef,{status:'issued',decidedAt:serverTimestamp(),decidedBy:issuerId,loanId:borrowRef.id});
   });
 }
 

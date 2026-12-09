@@ -1,5 +1,6 @@
 import {collection,doc,getDoc,getDocFromServer,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot} from 'firebase/firestore';
 import {db} from '../lib/firebase';
+import {eligibleBorrowers} from '../lib/borrowerEligibility.js';
 import {profileStageError} from '../lib/profileBootstrap.js';
 export function mapDoc(s){return {...s.data(),id:s.id};}
 export async function getUserProfile(uid){const s=await getDoc(doc(db,'users',uid));return s.exists()?mapDoc(s):null;}
@@ -22,3 +23,5 @@ export async function getMembers(){const s=await getDocs(collection(db,'users'))
 export async function getStudents(){return (await getMembers()).filter(u=>u.role==='student'&&(u.status||'active')==='active');}
 export async function updateAccess(uid,role,status){if(!['student','secretary','admin'].includes(role)||!['active','suspended'].includes(status))throw Error('Invalid access settings.');await updateDoc(doc(db,'users',uid),{role,status});}
 export async function updateMemberProfile(uid,v){await updateDoc(doc(db,'users',uid),{name:String(v.name).trim().slice(0,100),university:String(v.university||'').trim().slice(0,150),department:String(v.department||'').trim().slice(0,150)});}
+
+export async function getBorrowers(issuerId){return eligibleBorrowers(await getMembers(),issuerId);}
