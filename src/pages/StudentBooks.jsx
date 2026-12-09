@@ -12,7 +12,7 @@ import { daysUntil, formatDate } from '../lib/dates';
 import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
 
 export function StudentBooks() {
-  const { user } = useAuth();
+  const { user,isStudent } = useAuth();
   const [records, setRecords] = useState([]);
   const [closed,setClosed]=useState([]),[size,setSize]=useState(30),[more,setMore]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [loading, setLoading] = useState(true);
@@ -98,7 +98,7 @@ export function StudentBooks() {
         )}
       </section>
 
-      <RequestList/>
+      {isStudent&&<RequestList/>}
       <section className="panel">
         <h2>Borrow history</h2>
         {!historyReady?<p>Loading history…</p>:historyError?<p>Borrow history could not be loaded.</p>:history.length === 0 ? (

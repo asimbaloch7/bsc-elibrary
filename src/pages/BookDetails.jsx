@@ -16,7 +16,7 @@ import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } fro
 
 export function BookDetails() {
   const { bookId } = useParams();
-  const { isAdmin,isStudent } = useAuth();
+  const { isAdmin,isStudent,user } = useAuth();
   const {label}=useCategories();
   const toast = useToast();
   const navigate = useNavigate();
@@ -120,6 +120,7 @@ export function BookDetails() {
               <Link to={`/admin/issue?bookId=${book.id}`} className="btn btn-primary">
                 <UserPlus size={16} /> Issue this book
               </Link>
+              <Link to={`/admin/issue?bookId=${encodeURIComponent(book.id)}&studentId=${encodeURIComponent(user.uid)}`} className="btn btn-ghost">Borrow for myself</Link>
               <Link to={`/admin/books/${book.id}/edit`} className="btn btn-ghost">
                 <Pencil size={16} /> Edit
               </Link>
