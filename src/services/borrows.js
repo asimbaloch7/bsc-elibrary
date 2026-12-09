@@ -9,6 +9,8 @@ import {
   Timestamp,
   serverTimestamp,
   where,
+  orderBy,
+  limit,
 } from 'firebase/firestore';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { addDays, getEffectiveStatus } from '../lib/dates';
@@ -27,14 +29,12 @@ export async function getLoanPeriodDays() {
   return LOAN_PERIOD_DAYS;
 }
 
-export function subscribeToBorrows(onChange, onError) {
-  return onSnapshot(
-    collection(db, 'borrowRecords'),
-    (snapshot) => onChange(snapshot.docs.map(mapDoc)),
-    onError,
-  );
+export function subscribeToBorrows(onChange,onError,{filter='active',size=50}={}){
+ const constraints=filter==='all'?[]:filter==='active'||filter==='overdue'?[where('status','==','borrowed')]:[where('status','==',filter)];
+ if(filter==='overdue')constraints.push(where('dueDate','<',Timestamp.now()),orderBy('dueDate','asc'));
+ else constraints.push(orderBy('borrowDate','desc'));
+ return onSnapshot(query(collection(db,'borrowRecords'),...constraints,limit(size+1)),s=>onChange(s.docs.slice(0,size).map(mapDoc),s.size>size),onError);
 }
-
 export function subscribeToBookBorrows(bookId, onChange, onError) {
   const borrowsQuery = query(
     collection(db, 'borrowRecords'),
@@ -48,18 +48,10 @@ export function subscribeToBookBorrows(bookId, onChange, onError) {
   );
 }
 
-export function subscribeToStudentBorrows(studentId, onChange, onError) {
-  const borrowsQuery = query(
-    collection(db, 'borrowRecords'),
-    where('studentId', '==', studentId),
-  );
-  return onSnapshot(
-    borrowsQuery,
-    (snapshot) => onChange(snapshot.docs.map(mapDoc)),
-    onError,
-  );
+export function subscribeToStudentBorrows(studentId,onChange,onError,{history=false,size=30}={}){
+ const constraints=history?[where('returnDate','!=',null),orderBy('returnDate','desc'),limit(size+1)]:[where('status','==','borrowed')];
+ return onSnapshot(query(collection(db,'borrowRecords'),where('studentId','==',studentId),...constraints),s=>onChange((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size),onError);
 }
-
 export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS }) {
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
@@ -73,6 +65,7 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
       where('bookId', '==', book.id),
       where('studentId', '==', student.id),
       where('status', '==', 'borrowed'),
+      limit(1),
     ),
   );
   if (!activeForStudent.empty) {
@@ -164,6 +157,7 @@ export async function bookHasActiveBorrows(bookId) {
       collection(db, 'borrowRecords'),
       where('bookId', '==', bookId),
       where('status', '==', 'borrowed'),
+      limit(1),
     ),
   );
   return !snapshot.empty;

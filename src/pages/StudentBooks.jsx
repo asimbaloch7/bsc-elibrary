@@ -12,6 +12,7 @@ import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borr
 export function StudentBooks() {
   const { user } = useAuth();
   const [records, setRecords] = useState([]);
+  const [closed,setClosed]=useState([]),[size,setSize]=useState(30),[more,setMore]=useState(false),[historyReady,setHistoryReady]=useState(false);
   const [loading, setLoading] = useState(true);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
@@ -27,17 +28,18 @@ export function StudentBooks() {
       setLoading(false);
     },err=>{setError(err.message);setLoading(false);});
     return unsubscribe;
-  }, [user]);
+  }, [user?.uid]);
+  useEffect(()=>{if(!user?.uid)return;setHistoryReady(false);return subscribeToStudentBorrows(user.uid,(next,hasMore)=>{setClosed(next);setMore(hasMore);setHistoryReady(true);},err=>{setError(err.message);setHistoryReady(true);},{history:true,size});},[user?.uid,size]);
 
   const { current, history } = useMemo(() => {
     const withStatus = withEffectiveStatus(records);
     return {
       current: withStatus.filter((record) => record.status === 'borrowed'),
-      history: withStatus.filter((record) => record.status !== 'borrowed'),
+      history: closed,
     };
-  }, [records]);
+  }, [records,closed]);
 
-  useEffect(()=>{if(!user?.uid||loading)return;let active=true;countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(e.message);});return()=>{active=false;};},[user?.uid,loading,records]);
+  useEffect(()=>{if(!user?.uid||!historyReady)return;let active=true;countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(e.message);});return()=>{active=false;};},[user?.uid,historyReady,closed]);
   if (loading) return <LoadingSpinner label="Loading your shelf…" />;
 
   return (
@@ -94,7 +96,7 @@ export function StudentBooks() {
 
       <section className="panel">
         <h2>Borrow history</h2>
-        {history.length === 0 ? (
+        {!historyReady?<p>Loading history…</p>:history.length === 0 ? (
           <p className="muted">Returned books will appear here with both dates.</p>
         ) : (
           <div className="table-wrap">
@@ -122,6 +124,7 @@ export function StudentBooks() {
             </table>
           </div>
         )}
+        {more&&historyReady&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+30)}>Load more history</button>}
       </section>
     </div>
   );

@@ -4,6 +4,7 @@ import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useToast } from '../context/ToastContext';
 import { compressCover } from '../lib/covers';
+import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
@@ -25,6 +26,7 @@ export function AdminBookForm() {
   const [form, setForm] = useState(emptyForm);
   const {options,ready,error,activeValue}=useCategories();
   const [existing, setExisting] = useState(null);
+  const {url:previewCover}=useBookCover(existing);
   const [file, setFile] = useState(null);
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(isEdit);
@@ -86,6 +88,7 @@ export function AdminBookForm() {
         totalCopies: Number(form.totalCopies),
         coverImageUrl,
         coverImagePublicId,
+        coverChanged:Boolean(file),
       };
 
       if (isEdit) {
@@ -126,7 +129,7 @@ export function AdminBookForm() {
       <form className="panel form-grid" onSubmit={handleSubmit}>
         <ImageUpload
           file={file}
-          previewUrl={existing?.coverImageUrl}
+          previewUrl={previewCover}
           onFileChange={setFile}
           progress={progress}
           disabled={busy}

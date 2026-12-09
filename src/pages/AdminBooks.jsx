@@ -7,10 +7,12 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
+import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import { deleteBook, restoreBook, matchesBookSearch, subscribeToBooks } from '../services/books';
 import { bookHasActiveBorrows } from '../services/borrows';
 
+function TableCover({book}){const {ref,url}=useBookCover(book,{lazy:true});return <span ref={ref} className="mini-cover" style={{display:'inline-grid',overflow:'hidden'}}>{url&&<img src={url} alt="" loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'cover'}}/>}</span>;}
 export function AdminBooks() {
   const toast = useToast();
   const [books, setBooks] = useState([]);
@@ -121,11 +123,7 @@ export function AdminBooks() {
                 <tr key={book.id}>
                   <td>
                     <Link to={`/books/${book.id}`} className="table-book">
-                      {book.coverImageUrl ? (
-                        <img src={book.coverImageUrl} alt="" />
-                      ) : (
-                        <span className="mini-cover" />
-                      )}
+                      <TableCover book={book}/>
                       <span>
                         <strong>{book.title}</strong>
                         <small>{book.author}</small>

@@ -4,6 +4,7 @@ import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
+import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -18,6 +19,7 @@ export function BookDetails() {
   const toast = useToast();
   const navigate = useNavigate();
   const [book, setBook] = useState(null);
+  const {url:coverUrl}=useBookCover(book);
   const [borrows, setBorrows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -81,8 +83,8 @@ export function BookDetails() {
 
       <article className="detail-grid">
         <div className="detail-cover">
-          {book.coverImageUrl ? (
-            <img src={book.coverImageUrl} alt={`${book.title} cover`} />
+          {coverUrl ? (
+            <img src={coverUrl} alt={`${book.title} cover`} />
           ) : (
             <div className="cover-fallback tall">
               <BookMarked size={48} />

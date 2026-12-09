@@ -1,23 +1,25 @@
 import {Link} from 'react-router-dom';
 import {ArrowRight,BookMarked} from 'lucide-react';
-import {useState} from 'react';
+import {memo,useState} from 'react';
+import {useBookCover} from './useBookCover';
 import {StatusBadge} from './StatusBadge';
 import {useCategories} from '../context/CategoriesContext';
 
 // Adapted from Chai UI's CourseCard: media, badge, metadata chips and a clear action.
 // A single accessible link covers the entire card, avoiding nested interactive elements.
-export function BookCard({book}){
+export const BookCard=memo(function BookCard({book}){
   const {label}=useCategories();
   const [failed,setFailed]=useState('');
   const category=label(book.category);
   const available=Number(book.availableCopies)||0;
   const total=Number(book.totalCopies)||0;
-  const hasCover=Boolean(book.coverImageUrl)&&failed!==book.coverImageUrl;
+  const {ref,url}=useBookCover(book,{lazy:true});
+  const hasCover=Boolean(url)&&failed!==url;
   return (
     <Link to={'/books/'+book.id} className="book-card library-book-card" aria-label={book.title+' by '+(book.author||'Unknown author')+', '+(available>0?available+' copies available':'all copies out')+'. View book'}>
-      <div className="book-cover library-card-media">
+      <div ref={ref} className="book-cover library-card-media">
         {hasCover
-          ? <img src={book.coverImageUrl} alt="" loading="lazy" decoding="async" onError={()=>setFailed(book.coverImageUrl)}/>
+          ? <img src={url} alt="" loading="lazy" decoding="async" onError={()=>setFailed(url)}/>
           : <div className="cover-fallback library-cover-placeholder"><BookMarked size={42} strokeWidth={1.5} aria-hidden="true"/><span>{book.title}</span></div>}
         <div className="library-card-status"><StatusBadge availableCopies={available} compact/></div>
       </div>
@@ -35,4 +37,4 @@ export function BookCard({book}){
       </div>
     </Link>
   );
-}
+});

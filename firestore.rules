@@ -18,6 +18,7 @@ service cloud.firestore {
    allow update: if (self(uid)&&active()&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','university','department'])&&name(request.resource.data)&&short(request.resource.data.get('university',''),150)&&short(request.resource.data.get('department',''),150))||(admin()&&!self(uid)&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','status'])&&request.resource.data.role in ['student','secretary','admin']&&request.resource.data.status in ['active','suspended']);
    allow delete: if false;
   }
+  match /bookCovers/{id}{allow read: if active();allow create,update: if staff()&&request.resource.data.keys().hasOnly(['data','version'])&&short(request.resource.data.data,120000)&&request.resource.data.data.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')&&short(request.resource.data.version,100);allow delete: if false;}
   match /books/{id}{allow read: if active();allow create,update: if staff()&&bookValid(request.resource.data);allow delete: if false;}
   match /borrowRecords/{id}{
    allow read: if staff()||(active()&&resource.data.studentId==request.auth.uid);

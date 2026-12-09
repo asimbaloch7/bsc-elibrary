@@ -22,13 +22,12 @@ export function AdminActivity() {
   const [filter, setFilter] = useState('active');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [size,setSize]=useState(50),[more,setMore]=useState(false),[error,setError]=useState('');
 
   useEffect(() => {
-    return subscribeToBorrows((next) => {
-      setRecords(next);
-      setLoading(false);
-    });
-  }, []);
+    setLoading(true);setError('');setRecords([]);setMore(false);
+    return subscribeToBorrows((next,hasMore)=>{setRecords(next);setMore(hasMore);setLoading(false);},e=>{setError(e.message);setLoading(false);},{filter,size});
+  }, [filter,size]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -65,14 +64,14 @@ export function AdminActivity() {
       </header>
 
       <div className="filters">
-        <SearchBar value={search} onChange={setSearch} placeholder="Filter by student or book" />
+        <SearchBar value={search} onChange={setSearch} placeholder="Search loaded records by student or book" />
         <div className="segmented">
           {FILTERS.map((item) => (
             <button
               key={item.id}
               type="button"
               className={filter === item.id ? 'is-active' : ''}
-              onClick={() => setFilter(item.id)}
+              onClick={() => {setSize(50);setFilter(item.id);}}
             >
               {item.label}
             </button>
@@ -80,6 +79,8 @@ export function AdminActivity() {
         </div>
       </div>
 
+      {error&&<p role="alert" className="banner banner-error">{error}</p>}
+      <p className="muted">Showing up to {size} records in this view. Search applies to loaded records; load more to search further.</p>
       {loading ? (
         <LoadingSpinner label="Loading borrow records…" />
       ) : (
@@ -133,6 +134,7 @@ export function AdminActivity() {
           </table>
         </div>
       )}
+      {more&&!loading&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+50)}>Load 50 more records</button>}
     </div>
   );
 }

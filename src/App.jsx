@@ -1,25 +1,31 @@
+import {lazy,Suspense} from 'react';
+import {LoadingScreen} from './components/LoadingSpinner';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
-import { AdminActivity } from './pages/AdminActivity';
-import { AdminBookForm } from './pages/AdminBookForm';
-import { AdminBooks } from './pages/AdminBooks';
-import { AdminIssue } from './pages/AdminIssue';
-import { BookDetails } from './pages/BookDetails';
-import { Catalog } from './pages/Catalog';
+const AdminActivity=lazy(()=>import('./pages/AdminActivity').then(m=>({default:m.AdminActivity})));
+const AdminBookForm=lazy(()=>import('./pages/AdminBookForm').then(m=>({default:m.AdminBookForm})));
+const AdminBooks=lazy(()=>import('./pages/AdminBooks').then(m=>({default:m.AdminBooks})));
+const AdminIssue=lazy(()=>import('./pages/AdminIssue').then(m=>({default:m.AdminIssue})));
+const BookDetails=lazy(()=>import('./pages/BookDetails').then(m=>({default:m.BookDetails})));
+const Catalog=lazy(()=>import('./pages/Catalog').then(m=>({default:m.Catalog})));
 import { Login } from './pages/Login';
-import { Register } from './pages/Register';
-import { StudentBooks } from './pages/StudentBooks';
-import { Dashboard, Members, Categories, Reports, Profile } from './pages/LibraryManagement';
+const Register=lazy(()=>import('./pages/Register').then(m=>({default:m.Register})));
+const StudentBooks=lazy(()=>import('./pages/StudentBooks').then(m=>({default:m.StudentBooks})));
+const Dashboard=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Dashboard})));
+const Members=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Members})));
+const Categories=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Categories})));
+const Reports=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Reports})));
+const Profile=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Profile})));
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <Routes>
+          <Suspense fallback={<LoadingScreen label="Opening page…"/>}><Routes>
             <Route
               path="/login"
               element={
@@ -100,7 +106,7 @@ export default function App() {
               />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </Routes></Suspense>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

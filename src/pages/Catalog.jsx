@@ -1,10 +1,10 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useDeferredValue,useEffect,useMemo,useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
 import {BookGrid} from '../components/BookGrid';
 import {LoadingSpinner} from '../components/LoadingSpinner';
 import {SearchBar} from '../components/SearchBar';
 import {useCategories} from '../context/CategoriesContext';
-import {matchesBookSearch,subscribeToBooks} from '../services/books';
+import {subscribeToBooks} from '../services/books';
 import {BookOpen,Grid2X2,List} from 'lucide-react';
 const PAGE_SIZE=24;
 export function Catalog(){
@@ -13,7 +13,9 @@ export function Catalog(){
  const {options,label,activeValue,ready,error:categoryError}=useCategories();
  function filter(key,value,defaultValue=''){setShown(PAGE_SIZE);setParams(previous=>{const next=new URLSearchParams(previous);if(value===defaultValue||!value)next.delete(key);else next.set(key,value);return next;},{replace:true});}
  useEffect(()=>subscribeToBooks(next=>{setBooks(next);setLoading(false);},err=>{setError(err.message);setLoading(false);}),[]);
- const filtered=useMemo(()=>books.filter(b=>matchesBookSearch({...b,category:label(b.category)},search)&&(category==='all'||activeValue(b.category)===category)&&(availability==='all'||(availability==='available'?Number(b.availableCopies)>0:Number(b.availableCopies)<=0))).sort((a,b)=>sort==='available'?Number(b.availableCopies)-Number(a.availableCopies)||a.title.localeCompare(b.title):sort==='recent'?(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0):a.title.localeCompare(b.title)),[books,search,category,availability,sort,label,activeValue]);
+ const deferredSearch=useDeferredValue(search);
+ const indexed=useMemo(()=>books.map(book=>({book,category:activeValue(book.category),search:[book.title,book.author,book.isbn,label(book.category)].join(' ').toLowerCase()})),[books,label,activeValue]);
+ const filtered=useMemo(()=>{const term=deferredSearch.trim().toLowerCase();return indexed.filter(r=>(!term||r.search.includes(term))&&(category==='all'||r.category===category)&&(availability==='all'||(availability==='available'?Number(r.book.availableCopies)>0:Number(r.book.availableCopies)<=0))).map(r=>r.book).sort((a,b)=>sort==='available'?Number(b.availableCopies)-Number(a.availableCopies)||a.title.localeCompare(b.title):sort==='recent'?(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0):a.title.localeCompare(b.title));},[indexed,deferredSearch,category,availability,sort]);
  const reset=()=>{setParams({});setShown(PAGE_SIZE);};
  useEffect(()=>{if(ready&&category!=='all'&&!options.some(o=>o.value===category)){setParams(previous=>{const next=new URLSearchParams(previous);next.delete('category');return next;},{replace:true});setShown(PAGE_SIZE);}},[ready,category,options,setParams]);
  const popular=options.filter(o=>['History','Literature','Novels & Fiction','Baloch History & Culture','Philosophy','Poetry'].includes(o.value));
