@@ -4,6 +4,7 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import { setReadingProgress } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
 import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
 
@@ -11,13 +12,17 @@ export function StudentBooks() {
   const { user } = useAuth();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState('');
+  async function progress(record,percent){setBusy(record.id);setError('');try{await setReadingProgress(record,percent);}catch(e){setError(e.message);}finally{setBusy('');}}
+  const control=record=><label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={busy===record.id} value={record.readingPercent||0} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,record.readingPercent||0])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
 
   useEffect(() => {
     if (!user) return undefined;
     const unsubscribe = subscribeToStudentBorrows(user.uid, (next) => {
       setRecords(next);
       setLoading(false);
-    });
+    },err=>{setError(err.message);setLoading(false);});
     return unsubscribe;
   }, [user]);
 
@@ -41,6 +46,7 @@ export function StudentBooks() {
         </div>
       </header>
 
+      {error&&<p className="banner banner-error">{error}</p>}
       <section className="panel">
         <h2>Currently borrowed</h2>
         {current.length === 0 ? (
@@ -71,6 +77,7 @@ export function StudentBooks() {
                         : ''}
                     </p>
                   </div>
+                  {control(record)}
                   <StatusBadge status={record.effectiveStatus} />
                 </article>
               );
@@ -91,6 +98,7 @@ export function StudentBooks() {
                   <th>Book</th>
                   <th>Borrowed</th>
                   <th>Returned</th>
+                  <th>Reading progress</th>
                 </tr>
               </thead>
               <tbody>
@@ -101,6 +109,7 @@ export function StudentBooks() {
                     </td>
                     <td>{formatDate(record.borrowDate)}</td>
                     <td>{formatDate(record.returnDate)}</td>
+                    <td>{control(record)}</td>
                   </tr>
                 ))}
               </tbody>

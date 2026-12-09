@@ -12,6 +12,7 @@ import { Catalog } from './pages/Catalog';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { StudentBooks } from './pages/StudentBooks';
+import { Dashboard, Members, Categories, Reports, Profile } from './pages/LibraryManagement';
 
 export default function App() {
   return (
@@ -43,6 +44,11 @@ export default function App() {
               }
             >
               <Route path="/" element={<Catalog />} />
+              <Route path="/profile" element={<Profile/>}/>
+              <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><Dashboard/></ProtectedRoute>}/>
+              <Route path="/admin/members" element={<ProtectedRoute role="admin"><Members/></ProtectedRoute>}/>
+              <Route path="/admin/categories" element={<ProtectedRoute role="admin"><Categories/></ProtectedRoute>}/>
+              <Route path="/admin/reports" element={<ProtectedRoute role="admin"><Reports/></ProtectedRoute>}/>
               <Route path="/books/:bookId" element={<BookDetails />} />
               <Route
                 path="/my-books"

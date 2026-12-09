@@ -31,7 +31,7 @@ export function AdminActivity() {
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return withEffectiveStatus(records).filter((record) => {
-      if (filter === 'active' && record.effectiveStatus !== 'borrowed') return false;
+      if (filter === 'active' && record.status !== 'borrowed') return false;
       if (filter === 'overdue' && record.effectiveStatus !== 'overdue') return false;
       if (filter === 'returned' && record.effectiveStatus !== 'returned') return false;
       if (!term) return true;

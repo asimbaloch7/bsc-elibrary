@@ -17,13 +17,18 @@ export function Navbar() {
   const links = isAdmin
     ? [
         { to: '/', label: 'Catalog', icon: Library },
+        { to: '/admin/dashboard', label: 'Dashboard', icon: Library },
         { to: '/admin/books', label: 'Manage Books', icon: BookOpen },
+        { to: '/admin/members', label: 'Members', icon: ClipboardList },
+        { to: '/admin/categories', label: 'Categories', icon: BookOpen },
+        { to: '/admin/reports', label: 'Reports', icon: ClipboardList },
         { to: '/admin/issue', label: 'Issue Book', icon: PlusCircle },
         { to: '/admin/activity', label: 'Borrow Activity', icon: ClipboardList },
       ]
     : [
         { to: '/', label: 'Catalog', icon: Library },
         { to: '/my-books', label: 'My Books', icon: BookOpen },
+        { to: '/profile', label: 'Profile', icon: ClipboardList },
       ];
 
   return (
