@@ -31,7 +31,7 @@ export function AdminBooks() {
       setBooks(next);
       setLoading(false);
     },err=>{setLoading(false);toast.error(err.message);},true);
-  }, []);
+  }, [toast]);
 
   const filtered = useMemo(() => {
     return books.filter((book) => {

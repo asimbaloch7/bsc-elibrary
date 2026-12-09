@@ -1,1 +1,10 @@
-export function StatusBadge({status,availableCopies,compact=false}){const value=status||(Number(availableCopies)>0?'available':'unavailable');const labels={available:'Available',unavailable:'Unavailable',borrowed:'Borrowed',overdue:'Overdue',returned:'Returned',lost:'Lost',damaged:'Damaged'};const style={available:'available',unavailable:'unavailable',borrowed:'borrowed',overdue:'overdue',returned:'returned',lost:'overdue',damaged:'overdue'}[value]||'unavailable';return <span className={`status-badge status-${style}${compact?' compact':''}`}>{labels[value]||value}</span>;}
+export function StatusBadge({status,availableCopies,compact=false}) {
+ let tone=status,label=status;
+ if(availableCopies!==undefined&&!status){if(availableCopies>0){tone='available';label=compact?'Available':`${availableCopies} available`;}else{tone='borrowed';label='All copies out';}}
+ else if(status==='available')label='Available';
+ else if(status==='borrowed')label='Borrowed';
+ else if(status==='overdue')label='Overdue';
+ else if(status==='returned')label='Returned';
+ else if(status==='lost'||status==='damaged'){tone='overdue';label=status==='lost'?'Lost':'Damaged';}
+ return <span className={`badge badge-${tone}`}>{label}</span>;
+}

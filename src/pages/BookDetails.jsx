@@ -25,13 +25,13 @@ export function BookDetails() {
     const unsubBook = subscribeToBook(bookId, (nextBook) => {
       setBook(nextBook);
       setLoading(false);
-    });
+    },err=>{setLoading(false);toast.error(err.message);});
     const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, setBorrows) : () => {};
     return () => {
       unsubBook();
       unsubBorrows();
     };
-  }, [bookId, isAdmin]);
+  }, [bookId, isAdmin, toast]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),

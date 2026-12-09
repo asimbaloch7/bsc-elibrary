@@ -14,6 +14,7 @@ import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { addDays, getEffectiveStatus } from '../lib/dates';
 import { db } from '../lib/firebase';
 import { mapDoc } from './users';
+import {closeInventory} from '../lib/libraryLogic.js';
 
 export async function getLoanPeriodDays() {
   try {
@@ -135,8 +136,7 @@ export async function returnBook(recordId, condition='returned') {
 
     if (bookSnap.exists()) {
       transaction.update(bookRef, {
-        availableCopies: Number(bookSnap.data().availableCopies || 0) + (condition==='returned'?1:0),
-        totalCopies: Number(bookSnap.data().totalCopies) - (condition==='returned'?0:1),
+        ...closeInventory(bookSnap.data(),condition),
       });
     }
   });
