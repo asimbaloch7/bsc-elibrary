@@ -6,6 +6,7 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { useToast } from '../context/ToastContext';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
@@ -18,6 +19,7 @@ export function AdminBooks() {
   const [books, setBooks] = useState([]);
   const {options,label,activeValue}=useCategories();
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState(''),[attempt,setAttempt]=useState(0);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [availability, setAvailability] = useState('all');
@@ -28,11 +30,12 @@ export function AdminBooks() {
   async function restore(id){setBusy(true);try{await restoreBook(id);toast.success('Book restored.');}catch(e){toast.error(e.message);}finally{setBusy(false);}}
 
   useEffect(() => {
+    setLoading(true);setLoadError('');
     return subscribeToBooks((next) => {
-      setBooks(next);
+      setBooks(next);setLoadError('');
       setLoading(false);
-    },err=>{setLoading(false);toast.error(err.message);},true);
-  }, [toast]);
+    },err=>{setLoading(false);setLoadError(libraryError(err));},true);
+  }, [attempt]);
 
   const filtered = useMemo(() => {
     return books.filter((book) => {
@@ -79,7 +82,7 @@ export function AdminBooks() {
 
       <div className="filters">
         <button type="button" className="btn btn-ghost" onClick={()=>setShowArchived(v=>!v)}>{showArchived?'Show active books':'Show archived books'}</button>
-        <SearchBar value={search} onChange={setSearch} placeholder="Search title, author, or ISBN" />
+        <SearchBar value={search} onChange={v=>{setSearch(v);setShown(50);}} placeholder="Search title, author, or ISBN" />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="all">All categories</option>
           {options.map((item) => (
@@ -97,10 +100,10 @@ export function AdminBooks() {
 
       {loading ? (
         <LoadingSpinner label="Loading books…" />
-      ) : filtered.length === 0 ? (
+      ) : loadError ? <div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div> : filtered.length === 0 ? (
         <EmptyState
-          title="No books yet"
-          body="Add the first title to start issuing books to students."
+          title="No matching books"
+          body="Try another filter, or add a new title."
           action={
             <Link to="/admin/books/new" className="btn btn-primary">
               Add book
@@ -158,7 +161,7 @@ export function AdminBooks() {
         </div>
       )}
 
-      {filtered.length>shown&&<button className="btn btn-ghost" onClick={()=>setShown(n=>n+50)}>Show more books</button>}
+      {!loadError&&filtered.length>shown&&<button className="btn btn-ghost" onClick={()=>setShown(n=>n+50)}>Show more books</button>}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={`Delete “${pendingDelete?.title}”?`}

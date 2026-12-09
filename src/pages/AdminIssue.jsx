@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { matchesBookSearch, subscribeToBooks } from '../services/books';
 import { getLoanPeriodDays, issueBook } from '../services/borrows';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { getStudents } from '../services/users';
 
 export function AdminIssue() {
@@ -20,16 +21,18 @@ export function AdminIssue() {
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [bookError,setBookError]=useState(''),[studentError,setStudentError]=useState(''),[studentsReady,setStudentsReady]=useState(false),[attempt,setAttempt]=useState(0);
 
   useEffect(() => {
+    let mounted=true;setLoading(true);setStudentsReady(false);setBookError('');setStudentError('');
     const unsub = subscribeToBooks((next) => {
-      setBooks(next);
+      setBooks(next);setBookError('');
       setLoading(false);
-    },error=>{setLoading(false);toast.error(error.message);});
-    getStudents().then(setStudents).catch((error) => toast.error(error.message));
-    getLoanPeriodDays().then(setLoanPeriod);
-    return unsub;
-  }, [toast]);
+    },error=>{setLoading(false);setBookError(libraryError(error));});
+    getStudents().then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
+    getLoanPeriodDays().then(days=>{if(mounted)setLoanPeriod(days);});
+    return ()=>{mounted=false;unsub();};
+  }, [attempt]);
 
   const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
   const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
@@ -50,6 +53,7 @@ export function AdminIssue() {
 
   async function handleIssue(event) {
     event.preventDefault();
+    if (bookError||studentError||!studentsReady||busy)return;
     if (!selectedBook || !selectedStudent) {
       toast.error('Choose both a book and a student.');
       return;
@@ -89,6 +93,7 @@ export function AdminIssue() {
         </div>
       </header>
 
+      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}
       <form className="issue-grid" onSubmit={handleIssue}>
         <section className="panel">
           <h2>Choose a book</h2>
@@ -122,7 +127,7 @@ export function AdminIssue() {
             placeholder="Type a student name or email"
           />
           <div className="choice-list">
-            {filteredStudents.length === 0 ? (
+            {studentError?<p>Student list unavailable.</p>:!studentsReady?<p>Loading students…</p>:filteredStudents.length === 0 ? (
               <p className="muted">No students match that name yet.</p>
             ) : (
               filteredStudents.slice(0,studentLimit).map((student) => (
@@ -158,7 +163,7 @@ export function AdminIssue() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busy || !selectedBook || !selectedStudent}
+            disabled={busy || !!bookError || !!studentError || !studentsReady || !selectedBook || !selectedStudent || Number(selectedBook.availableCopies)<1}
           >
             {busy ? 'Issuing…' : 'Issue book'}
           </button>

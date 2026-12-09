@@ -1,6 +1,8 @@
 import {collection,doc,query,where,orderBy,limit,onSnapshot,getDocs,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {db} from '../lib/firebase';
 import {mapDoc} from './users';
+import {FALLBACK_MAX} from '../lib/firestoreErrors.js';
+import {listenWithIndexFallback,selectRequests} from '../lib/indexFallback.js';
 import {requestKey,assertRequestable,assertPending} from '../lib/requestLogic.js';
 const requestRef=(uid,bookId)=>doc(db,'bookRequests',requestKey(uid,bookId));
 export function watchBookRequest(uid,bookId,next,error){return onSnapshot(requestRef(uid,bookId),s=>next(s.exists()?mapDoc(s):null),error);}
@@ -16,11 +18,15 @@ export async function requestBook(uid,bookId){
  });
 }
 export function subscribeRequests(next,error,{uid=null,size=30}={}){
- const constraints=uid?[where('studentId','==',uid),orderBy('requestedAt','desc')]:[where('status','==','pending'),orderBy('requestedAt','asc')];
- return onSnapshot(query(collection(db,'bookRequests'),...constraints,limit(size+1)),s=>next(s.docs.slice(0,size).map(mapDoc),s.size>size),error);
+ const scope=query(collection(db,'bookRequests'),uid?where('studentId','==',uid):where('status','==','pending'));
+ return listenWithIndexFallback({
+  listenPrimary:(ok,fail)=>onSnapshot(query(scope,orderBy('requestedAt',uid?'desc':'asc'),limit(size+1)),{includeMetadataChanges:true},s=>{if(s.metadata.fromCache)return;ok(s.docs.slice(0,size).map(mapDoc),s.size>size,false);},fail),
+  listenFallback:(ok,fail)=>onSnapshot(query(scope,limit(FALLBACK_MAX+1)),{includeMetadataChanges:true},s=>ok(s.docs.map(mapDoc),s.metadata.fromCache),fail),
+  select:rows=>selectRequests(rows,{staff:!uid,size}),next,error
+ });
 }
 export async function resolveRequest(record,uid,status){
  if(!['cancelled','declined'].includes(status))throw Error('Invalid request decision.');
  const ref=requestRef(record.studentId,record.bookId);
- await runTransaction(db,async tx=>{const s=await tx.get(ref);assertPending(s.data(),record.studentId,record.bookId);tx.update(ref,{status,decidedAt:serverTimestamp(),decidedBy:uid});});
+ await runTransaction(db,async tx=>{const s=await tx.get(ref);assertPending(s.data(),record.studentId,record.bookId,record.requestedAt);tx.update(ref,{status,decidedAt:serverTimestamp(),decidedBy:uid});});
 }

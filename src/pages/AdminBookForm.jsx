@@ -33,6 +33,7 @@ export function AdminBookForm() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setFile(null);setProgress(0);setExisting(null);setForm(emptyForm);setLoading(isEdit);
     if (!isEdit) return undefined;
     let active = true;
     getBook(bookId).then((book) => {
@@ -137,11 +138,11 @@ export function AdminBookForm() {
 
         <label>
           Title
-          <input required value={form.title} onChange={update('title')} />
+          <input required maxLength={250} value={form.title} onChange={update('title')} />
         </label>
         <label>
           Author
-          <input required value={form.author} onChange={update('author')} />
+          <input required maxLength={200} value={form.author} onChange={update('author')} />
         </label>
         <label>
           ISBN
@@ -161,7 +162,9 @@ export function AdminBookForm() {
           Total copies
           <input
             type="number"
-            min={1}
+            min={isEdit?0:1}
+            max={10000}
+            step={1}
             required
             value={form.totalCopies}
             onChange={update('totalCopies')}
@@ -169,7 +172,7 @@ export function AdminBookForm() {
         </label>
         <label className="full">
           Description
-          <textarea rows={5} value={form.description} onChange={update('description')} />
+          <textarea rows={5} maxLength={10000} value={form.description} onChange={update('description')} />
         </label>
 
         <div className="form-actions full">

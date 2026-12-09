@@ -3,6 +3,7 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../context/ToastContext';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
 import { returnBook, renewBook, subscribeToBorrows, withEffectiveStatus } from '../services/borrows';
 
@@ -22,12 +23,12 @@ export function AdminActivity() {
   const [filter, setFilter] = useState('active');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
-  const [size,setSize]=useState(50),[more,setMore]=useState(false),[error,setError]=useState('');
+  const [size,setSize]=useState(50),[more,setMore]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[fallback,setFallback]=useState(false);
 
   useEffect(() => {
     setLoading(true);setError('');setRecords([]);setMore(false);
-    return subscribeToBorrows((next,hasMore)=>{setRecords(next);setMore(hasMore);setLoading(false);},e=>{setError(e.message);setLoading(false);},{filter,size});
-  }, [filter,size]);
+    return subscribeToBorrows((next,hasMore,usingFallback)=>{setRecords(next);setMore(hasMore);setFallback(Boolean(usingFallback));setError('');setLoading(false);},e=>{setError(libraryError(e));setLoading(false);},{filter,size});
+  }, [filter,size,attempt]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -79,11 +80,11 @@ export function AdminActivity() {
         </div>
       </div>
 
-      {error&&<p role="alert" className="banner banner-error">{error}</p>}
+      {error&&<div role="alert" className="banner banner-error">{error} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}{fallback&&!error&&<p className="muted">Temporary index fallback is active. Deploy indexes for optimal performance. <button className="btn btn-ghost btn-sm" onClick={()=>setAttempt(n=>n+1)}>Reconnect</button></p>}
       <p className="muted">Showing up to {size} records in this view. Search applies to loaded records; load more to search further.</p>
       {loading ? (
         <LoadingSpinner label="Loading borrow records…" />
-      ) : (
+      ) : error ? null : (
         <div className="table-wrap">
           <table>
             <thead>
@@ -120,11 +121,11 @@ export function AdminActivity() {
                         <div className="action-row"><button
                           type="button"
                           className="btn btn-sm btn-primary"
-                          disabled={busyId === record.id}
+                          disabled={!!busyId}
                           onClick={() => handleReturn(record.id)}
                         >
                           {busyId === record.id ? 'Saving…' : 'Mark returned'}
-                        </button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>handleRenew(record.id)}>Renew</button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>{if(confirm('Close as lost and remove a copy from stock?'))handleReturn(record.id,'lost');}}>Lost</button><button type="button" className="btn btn-sm btn-ghost" disabled={busyId===record.id} onClick={()=>{if(confirm('Close as damaged and remove a copy from stock?'))handleReturn(record.id,'damaged');}}>Damaged</button></div>
+                        </button><button type="button" className="btn btn-sm btn-ghost" disabled={!!busyId} onClick={()=>handleRenew(record.id)}>Renew</button><button type="button" className="btn btn-sm btn-ghost" disabled={!!busyId} onClick={()=>{if(confirm('Close as lost and remove a copy from stock?'))handleReturn(record.id,'lost');}}>Lost</button><button type="button" className="btn btn-sm btn-ghost" disabled={!!busyId} onClick={()=>{if(confirm('Close as damaged and remove a copy from stock?'))handleReturn(record.id,'damaged');}}>Damaged</button></div>
                       )}
                     </td>
                   </tr>
@@ -134,7 +135,7 @@ export function AdminActivity() {
           </table>
         </div>
       )}
-      {more&&!loading&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+50)}>Load 50 more records</button>}
+      {more&&!loading&&!error&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+50)}>Load 50 more records</button>}
     </div>
   );
 }

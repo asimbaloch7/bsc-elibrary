@@ -3,7 +3,7 @@ import {db} from '../lib/firebase';import {mapDoc} from './users';import {invent
 export function subscribeToBooks(next,error,includeArchived=false){const cache=new Map();return onSnapshot(query(collection(db,'books'),orderBy('title')),s=>{for(const change of s.docChanges()){if(change.type==='removed')cache.delete(change.doc.id);else cache.set(change.doc.id,mapDoc(change.doc));}next(s.docs.map(d=>cache.get(d.id)).filter(b=>includeArchived||!b.archived));},error);}
 export async function getBook(id){const s=await getDoc(doc(db,'books',id));return s.exists()?mapDoc(s):null;}
 export function subscribeToBook(id,next,error){return onSnapshot(doc(db,'books',id),s=>next(s.exists()&&!s.data().archived?mapDoc(s):null),error);}
-function fields(p){const title=p.title.trim(),author=p.author.trim();if(!title||!author||!p.category)throw Error('Title, author and category are required.');return {title,author,isbn:p.isbn.trim(),category:p.category,description:p.description.trim()};}
+function fields(p){const title=p.title.trim(),author=p.author.trim();if(!title||!author||!p.category)throw Error('Title, author and category are required.');if(title.length>250||author.length>200||String(p.category).length>100||String(p.description||'').length>10000)throw Error('Book details exceed the allowed length.');return {title,author,isbn:p.isbn.trim(),category:p.category,description:p.description.trim()};}
 // New compressed covers live separately; existing URLs remain compatible.
 function coverFields(url){return {coverImageUrl:url||'',coverImagePublicId:'',coverVersion:null};}
 function coverWrite(writer,ref,url){

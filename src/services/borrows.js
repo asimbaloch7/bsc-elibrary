@@ -18,13 +18,14 @@ import { auth, db } from '../lib/firebase';
 import {requestKey,assertPending} from '../lib/requestLogic.js';
 import { mapDoc } from './users';
 import {closeInventory} from '../lib/libraryLogic.js';
-import {isMissingIndex,FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
+import {listenWithIndexFallback,selectActivity} from '../lib/indexFallback.js';
+import {FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
 
 export async function getLoanPeriodDays() {
   try {
     const snapshot = await getDoc(doc(db, 'settings', 'library'));
     const days = Number(snapshot.data()?.loanPeriodDays);
-    if (Number.isFinite(days) && days > 0) return days;
+    if (Number.isInteger(days) && days > 0 && days <= 365) return days;
   } catch {
     // Fall back to the local default when the settings doc is missing.
   }
@@ -35,7 +36,13 @@ export function subscribeToBorrows(onChange,onError,{filter='active',size=50}={}
  const constraints=filter==='all'?[]:filter==='active'||filter==='overdue'?[where('status','==','borrowed')]:[where('status','==',filter)];
  if(filter==='overdue')constraints.push(where('dueDate','<',Timestamp.now()),orderBy('dueDate','asc'));
  else constraints.push(orderBy('borrowDate','desc'));
- return onSnapshot(query(collection(db,'borrowRecords'),...constraints,limit(size+1)),s=>onChange(s.docs.slice(0,size).map(mapDoc),s.size>size),onError);
+ const records=collection(db,'borrowRecords');
+ const scope=filter==='all'?query(records):query(records,where('status','==',filter==='active'||filter==='overdue'?'borrowed':filter));
+ return listenWithIndexFallback({
+  listenPrimary:(ok,fail)=>onSnapshot(query(records,...constraints,limit(size+1)),s=>ok(s.docs.slice(0,size).map(mapDoc),s.size>size,false),fail),
+  listenFallback:(ok,fail)=>onSnapshot(query(scope,limit(FALLBACK_MAX+1)),{includeMetadataChanges:true},s=>ok(s.docs.map(mapDoc),s.metadata.fromCache),fail),
+  select:rows=>selectActivity(rows,{filter,size}),next:onChange,error:onError
+ });
 }
 export function subscribeToBookBorrows(bookId, onChange, onError) {
   const borrowsQuery = query(
@@ -53,20 +60,13 @@ export function subscribeToBookBorrows(bookId, onChange, onError) {
 export function subscribeToStudentBorrows(studentId,onChange,onError,{history=false,size=30}={}){
  const constraints=history?[where('returnDate','>',Timestamp.fromMillis(0)),orderBy('returnDate','desc'),limit(size+1)]:[where('status','==','borrowed')];
  const owner=query(collection(db,'borrowRecords'),where('studentId','==',studentId));
- let fallback=()=>{},stopped=false;
- const primary=onSnapshot(query(owner,...constraints),s=>onChange((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size),err=>{
-   if(stopped)return;
-   if(!isMissingIndex(err)){onError?.(err);return;}
-   // Temporary, bounded fallback only for this student's own records. Never scan all users.
-   fallback=onSnapshot(query(owner,limit(FALLBACK_MAX+1)),s=>{
-     if(s.size>FALLBACK_MAX){onError?.(err);return;}
-     const result=selectStudentRecords(s.docs.map(mapDoc),{history,size});
-     onChange(result.rows,result.more);
-   },onError);
+ return listenWithIndexFallback({
+  listenPrimary:(ok,fail)=>onSnapshot(query(owner,...constraints),s=>ok((history?s.docs.slice(0,size):s.docs).map(mapDoc),history&&s.size>size,false),fail),
+  listenFallback:(ok,fail)=>onSnapshot(query(owner,limit(FALLBACK_MAX+1)),{includeMetadataChanges:true},s=>ok(s.docs.map(mapDoc),s.metadata.fromCache),fail),
+  select:rows=>selectStudentRecords(rows,{history,size}),next:onChange,error:onError
  });
- return ()=>{stopped=true;primary();fallback();};
 }
-export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS, requirePendingRequest=false }) {
+export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DAYS, requirePendingRequest=false,expectedRequestedAt }) {
   const bookRef = doc(db, 'books', book.id);
   const borrowRef = doc(collection(db, 'borrowRecords'));
   const lockRef=doc(db,'loanLocks',student.id+'_'+book.id);
@@ -90,13 +90,13 @@ export async function issueBook({ book, student, loanPeriodDays = LOAN_PERIOD_DA
   await runTransaction(db, async (transaction) => {
     const [bookSnap,studentSnap,lockSnap,requestSnap]=await Promise.all([transaction.get(bookRef),transaction.get(studentRef),transaction.get(lockRef),transaction.get(requestRef)]);
     const request=requestSnap.data();
-    if(requirePendingRequest||request?.status==='pending')assertPending(request,student.id,book.id);
+    if(requirePendingRequest||request?.status==='pending')assertPending(request,student.id,book.id,requirePendingRequest?expectedRequestedAt:undefined);
     if(lockSnap.exists())throw Error('This student already has this title.');
     if(!studentSnap.exists()||studentSnap.data().role!=='student'||(studentSnap.data().status||'active')!=='active')throw Error('Student account is not active.');
     if (!bookSnap.exists()||bookSnap.data().archived) throw new Error('That book is no longer in the catalog.');
 
     const data = bookSnap.data();
-    if (Number(data.availableCopies) < 1) {
+    if (!Number.isInteger(data.availableCopies)||!Number.isInteger(data.totalCopies)||data.availableCopies<1||data.availableCopies>data.totalCopies) {
       throw new Error('No copies are available to issue.');
     }
 

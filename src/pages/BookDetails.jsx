@@ -9,6 +9,7 @@ import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
 import { deleteBook, subscribeToBook } from '../services/books';
 import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } from '../services/borrows';
@@ -23,20 +24,22 @@ export function BookDetails() {
   const {url:coverUrl}=useBookCover(book);
   const [borrows, setBorrows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [bookError,setBookError]=useState(''),[borrowError,setBorrowError]=useState(''),[borrowReady,setBorrowReady]=useState(false),[attempt,setAttempt]=useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setLoading(true);setBook(null);setBookError('');setBorrowError('');setBorrowReady(false);setBorrows([]);
     const unsubBook = subscribeToBook(bookId, (nextBook) => {
-      setBook(nextBook);
+      setBook(nextBook);setBookError('');
       setLoading(false);
-    },err=>{setLoading(false);toast.error(err.message);});
-    const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, setBorrows) : () => {};
+    },err=>{setLoading(false);setBookError(libraryError(err));});
+    const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, rows=>{setBorrows(rows);setBorrowError('');setBorrowReady(true);},err=>{setBorrowError(libraryError(err));setBorrowReady(false);}) : () => {};
     return () => {
       unsubBook();
       unsubBorrows();
     };
-  }, [bookId, isAdmin, toast]);
+  }, [bookId, isAdmin, attempt]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
@@ -63,6 +66,7 @@ export function BookDetails() {
   }
 
   if (loading) return <LoadingSpinner label="Opening this title…" />;
+  if (bookError) return <div className="page"><div className="banner banner-error" role="alert">{bookError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div><Link to="/">Back to catalog</Link></div>;
   if (!book) {
     return (
       <div className="page">
@@ -74,7 +78,7 @@ export function BookDetails() {
     );
   }
 
-  const allAvailable = Number(book.availableCopies) === Number(book.totalCopies);
+  const allAvailable = Number(book.availableCopies)>0 && Number(book.availableCopies) === Number(book.totalCopies);
 
   return (
     <div className="page">
@@ -129,10 +133,10 @@ export function BookDetails() {
 
       {isAdmin && <section className="panel">
         <h2>Currently borrowed copies</h2>
-        {allAvailable ? (
+        {borrowError?<div className="banner banner-error" role="alert">{borrowError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>:!borrowReady?<p>Loading borrower records…</p>:allAvailable ? (
           <p className="available-note">Available — every copy is on the shelf.</p>
         ) : activeBorrows.length === 0 ? (
-          <p className="muted">Copies are marked out, but no active borrower names were found.</p>
+          <p className="muted">No active borrowers were found for this title.</p>
         ) : (
           <ul className="borrower-list">
             {activeBorrows.map((record) => (
