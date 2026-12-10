@@ -1,0 +1,74 @@
+export class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
+const validUid=uid=>typeof uid==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(uid);
+const encoder=new TextEncoder();
+const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const encode=obj=>b64(encoder.encode(JSON.stringify(obj)));
+async function googleToken(account,fetcher){
+ const now=Math.floor(Date.now()/1000);
+ const jwt=encode({alg:'RS256',typ:'JWT'})+'.'+encode({iss:account.client_email,scope:'https://www.googleapis.com/auth/cloud-platform',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+300});
+ const key=await crypto.subtle.importKey('pkcs8',Uint8Array.from(atob(account.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,'')),c=>c.charCodeAt(0)),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+ const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,encoder.encode(jwt));
+ const response=await fetcher('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:jwt+'.'+b64(signature)})});
+ const data=await response.json();if(!response.ok||!data.access_token)throw new ApiError(503,'Secure account deletion is not configured correctly.');
+ return data.access_token;
+}
+const field=(doc,key)=>doc?.fields?.[key]?.stringValue;
+const active=doc=>(field(doc,'status')??'active')==='active'&&(!doc.fields?.suspendedUntil||doc.fields.suspendedUntil.nullValue!==undefined||Date.parse(doc.fields.suspendedUntil.timestampValue)<=Date.now());
+const bearer=token=>({'Authorization':'Bearer '+token,'Content-Type':'application/json'});
+async function jsonCall(fetcher,url,token,method='GET',body){
+ const response=await fetcher(url,{method,headers:bearer(token),...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await response.json().catch(()=>null);return {ok:response.ok,status:response.status,data};
+}
+export function validateDeletionTarget(actorId,actor,targetId,target){
+ if(!validUid(actorId)||!validUid(targetId)||actorId===targetId||field(actor,'role')!=='admin'||!active(actor))throw new ApiError(403,'Only an active administrator may delete another account.');
+ if(!target)throw new ApiError(404,'Account not found. Refresh the members list.');
+ if(!['student','secretary'].includes(field(target,'role')))throw new ApiError(403,'Administrator accounts cannot be deleted from the dashboard.');
+ if(!['active','pending','suspended','deleting'].includes(field(target,'status')??'active'))throw new ApiError(409,'Account status is invalid.');
+}
+export async function deleteAccount({env,token,uid,fetcher=fetch,mintToken=googleToken}){
+ if(!validUid(uid))throw new ApiError(400,'Invalid account ID.');
+ let account;try{account=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON||'');}catch{throw new ApiError(503,'Secure deletion is not configured.');}
+ const project=env.FIREBASE_ADMIN_PROJECT_ID;
+ if(!project||!env.FIREBASE_WEB_API_KEY||account.project_id!==project||!account.client_email||!account.private_key)throw new ApiError(503,'Secure deletion is not configured.');
+ // Firebase validates the ID token. The Firestore caller-token reads/writes below additionally enforce project and role permissions.
+ const lookup=await fetcher('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
+ const identity=(await lookup.json().catch(()=>null))?.users?.[0];
+ if(!lookup.ok||!identity||!validUid(identity.localId)||identity.disabled||identity.emailVerified!==true)throw new ApiError(401,'Sign in with a verified administrator account.');
+ const actorId=identity.localId;
+ if(actorId===uid)throw new ApiError(403,'You cannot delete your own account.');
+ const root='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/databases/(default)/documents';
+ const actorResult=await jsonCall(fetcher,root+'/users/'+actorId,token);
+ if(!actorResult.ok||field(actorResult.data,'role')!=='admin'||!active(actorResult.data))throw new ApiError(403,'Only an active administrator may delete accounts.');
+ const targetResult=await jsonCall(fetcher,root+'/users/'+uid,token);
+ if(!targetResult.ok&&targetResult.status!==404)throw new ApiError(403,'Account access denied.');
+ const target=targetResult.ok?targetResult.data:null;
+ validateDeletionTarget(actorId,actorResult.data,uid,target);
+ const hasOpen=async(collection,status)=>{
+  const result=await jsonCall(fetcher,root+':runQuery',token,'POST',{structuredQuery:{from:[{collectionId:collection}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'studentId'},op:'EQUAL',value:{stringValue:uid}}},{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:status}}}]}},limit:1}});
+  if(!result.ok||!Array.isArray(result.data))throw new ApiError(503,'Cannot verify open loans or requests. Check Firestore indexes and retry.');
+  return result.data.some(row=>row.document);
+ };
+ const verifyClear=async()=>{
+  const [loans,requests]=await Promise.all([hasOpen('borrowRecords','borrowed'),hasOpen('bookRequests','pending')]);
+  if(loans||requests)throw new ApiError(409,'Settle all active loans and decline pending requests before deleting this account.');
+ };
+ await verifyClear();
+ // Obtain service credentials before locking the account; never send them to the browser.
+ const serviceToken=await mintToken(account,fetcher);
+ if(field(target,'status')!=='deleting'){
+  if(!target.updateTime)throw new ApiError(409,'Account changed. Refresh and retry.');
+  const lock=await jsonCall(fetcher,root+'/users/'+uid+'?updateMask.fieldPaths=status&currentDocument.updateTime='+encodeURIComponent(target.updateTime),token,'PATCH',{fields:{status:{stringValue:'deleting'}}});
+  if(!lock.ok)throw new ApiError(409,'Account changed or access was denied. Refresh and retry.');
+ }
+ // Once locked, rules prevent new loans, requests, role changes and approvals. Recheck to catch in-flight operations.
+ await verifyClear();
+ // Reconfirm the actor's current authority using their Firebase token before privileged deletion.
+ const currentActor=await jsonCall(fetcher,root+'/users/'+actorId,token);
+ if(!currentActor.ok||field(currentActor.data,'role')!=='admin'||!active(currentActor.data))throw new ApiError(403,'Administrator access changed.');
+ const auth=await jsonCall(fetcher,'https://identitytoolkit.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/accounts:delete',serviceToken,'POST',{localId:uid});
+ if(!auth.ok&&!/^USER_NOT_FOUND(?:\b|$)/.test(auth.data?.error?.message||''))throw new ApiError(503,'Authentication deletion failed. The account remains locked; retry deletion.');
+ const prefix='projects/'+project+'/databases/(default)/documents/';
+ // Atomic profile removal and a UID-only tombstone prevent an old ID token from recreating the account.
+ const result=await jsonCall(fetcher,root+':commit',serviceToken,'POST',{writes:[{update:{name:prefix+'deletedAccounts/'+uid,fields:{deleted:{booleanValue:true}}}},{delete:prefix+'users/'+uid}]});
+ if(!result.ok)throw new ApiError(503,'Authentication account removed, but profile cleanup failed. Retry deletion.');
+}
