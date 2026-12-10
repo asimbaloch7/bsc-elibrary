@@ -1,4 +1,5 @@
-import {collection,doc,getDoc,getDocFromServer,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot,query,where,limit} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocFromServer,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot,query,where,limit,Timestamp} from 'firebase/firestore';
+import {isActiveMember,canSuspendMember} from '../lib/accountStatus.js';
 import {db} from '../lib/firebase';
 import {newStudentFields,canApproveStudent} from '../lib/membership.js';
 import {eligibleBorrowers} from '../lib/borrowerEligibility.js';
@@ -21,7 +22,7 @@ export async function createStudentProfile({uid,name,email}){
 }
 export function watchProfile(uid,next,error){return onSnapshot(doc(db,'users',uid),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()?mapDoc(s):null);},error);}
 export async function getMembers(){const s=await getDocs(collection(db,'users'));return s.docs.map(mapDoc).sort((a,b)=>(a.name||'').localeCompare(b.name||''));}
-export async function getStudents(){return (await getMembers()).filter(u=>u.role==='student'&&(u.status||'active')==='active');}
+export async function getStudents(){return (await getMembers()).filter(u=>u.role==='student'&&isActiveMember(u));}
 export async function updateAccess(uid,role,status){if(!['student','secretary','admin'].includes(role)||!['active','suspended'].includes(status))throw Error('Invalid access settings.');await updateDoc(doc(db,'users',uid),{role,status});}
 export async function updateMemberProfile(uid,v){await updateDoc(doc(db,'users',uid),{name:String(v.name).trim().slice(0,100),university:String(v.university||'').trim().slice(0,150),department:String(v.department||'').trim().slice(0,150)});}
 
@@ -34,4 +35,17 @@ export async function approveStudent(actor,target){
  if(!canApproveStudent(actor,target))throw Error('Only authorized library staff can approve pending student accounts.');
  // Rules enforce the pending-to-active transition atomically; a stale or duplicate approval is rejected.
  await updateDoc(doc(db,'users',target.id),{status:'active',approvedBy:actor.id,approvedAt:serverTimestamp()});
+}
+
+export async function setTimedSuspension(actor,target,days){
+ if(!canSuspendMember(actor,target))throw Error('You cannot suspend this account.');
+ if(days!==null&&(!Number.isInteger(days)||days<1||days>365))throw Error('Choose 1–365 days.');
+ await updateDoc(doc(db,'users',target.id),{suspendedUntil:days===null?null:Timestamp.fromMillis(Date.now()+days*86400000),suspensionBy:actor.id,suspensionAt:serverTimestamp()});
+}
+export async function permanentlyDeleteMember(user,targetId){
+ const token=await user.getIdToken(true);
+ const response=await fetch('/api/admin/delete-account',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({uid:targetId}),cache:'no-store'});
+ const data=await response.json().catch(()=>null);
+ if(!data)throw Error('Secure deletion endpoint is not available. Configure Cloudflare Pages Functions; local Vite alone cannot delete Authentication accounts.');
+ if(!response.ok||data.deleted!==true)throw Error(data.error||'Account deletion could not be confirmed.');
 }

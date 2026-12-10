@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   getDocsFromServer,
   onSnapshot,
@@ -23,16 +22,8 @@ import {closeInventory} from '../lib/libraryLogic.js';
 import {listenWithIndexFallback,selectActivity} from '../lib/indexFallback.js';
 import {FALLBACK_MAX,selectStudentRecords} from '../lib/firestoreErrors.js';
 
-export async function getLoanPeriodDays() {
-  try {
-    const snapshot = await getDoc(doc(db, 'settings', 'library'));
-    const days = Number(snapshot.data()?.loanPeriodDays);
-    if (Number.isInteger(days) && days > 0 && days <= 365) return days;
-  } catch {
-    // Fall back to the local default when the settings doc is missing.
-  }
-  return LOAN_PERIOD_DAYS;
-}
+// Policy default: 30 days. Direct issue may explicitly override this per loan.
+export async function getLoanPeriodDays(){return LOAN_PERIOD_DAYS;}
 
 export function subscribeToBorrows(onChange,onError,{filter='active',size=50}={}){
  const constraints=filter==='all'?[]:filter==='active'||filter==='overdue'?[where('status','==','borrowed')]:[where('status','==',filter)];
