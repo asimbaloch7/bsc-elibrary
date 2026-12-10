@@ -16,3 +16,6 @@ assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/X-Content-Type-Opt
 console.log('Build smoke checks passed: entry assets, SPA routing and security headers.');
 
 assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/Permissions-Policy:[^\n]*display-capture=\(\)/,'Site-initiated screen capture policy missing');
+
+assert.deepEqual(JSON.parse(await readFile(resolve(dist,'_routes.json'),'utf8')),{version:1,include:['/api/admin/delete-account'],exclude:[]},'Only the account deletion API should invoke Pages Functions');
+assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/X-Robots-Tag:\s*noindex, nofollow/i,'Private portal indexing deterrent missing');
