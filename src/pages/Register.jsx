@@ -18,7 +18,7 @@ export function Register() {
     setBusy(true);
     try {
       await register(form);
-      toast.success('Check your email to verify your account.');
+      toast.success('Verify your email and wait for Education Secretary approval.');
     } catch (err) {
       const message = friendlyAuthError(err);
       setError(message);
@@ -38,7 +38,7 @@ export function Register() {
         <img src={logo} alt="Baloch Students Council Peshawar" className="auth-logo" />
         <h1>Join the library</h1>
         <p className="muted">
-          Students can browse every title, see what is on the shelf, and keep track of due dates.
+          Register and verify your email. The Education Secretary must approve your membership before you can browse the library.
         </p>
       </section>
 

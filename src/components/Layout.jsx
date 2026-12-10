@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router-dom';
+import {AccountWatermark} from './AccountWatermark';
 import { Footer } from './Footer';
 import { Navbar } from './Navbar';
 import {CategoriesProvider} from '../context/CategoriesContext';
@@ -11,6 +12,7 @@ export function Layout() {
         <Outlet />
       </main>
       <Footer />
+      <AccountWatermark/>
     </div></CategoriesProvider>
   );
 }
