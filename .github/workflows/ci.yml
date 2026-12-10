@@ -26,3 +26,22 @@ jobs:
         run: npm run build
       - name: Verify Cloudflare build output
         run: npm run test:build
+  firestore-rules:
+    name: Library Firestore rules gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install pinned emulator test tools (CI only)
+        run: npm install --no-save --package-lock=false firebase-tools@14.27.0 @firebase/rules-unit-testing@5.0.0
+      - name: Test membership rules in isolated demo project
+        run: npx --no-install firebase emulators:exec --only firestore --project demo-bsc-membership "node --test tests/rules/membership.test.mjs"

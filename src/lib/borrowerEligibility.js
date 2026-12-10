@@ -1,6 +1,6 @@
 // Staff can issue to active students or to their own staff account.
 export function canReceiveLoan(member,issuerId){
- if(!member?.id||!issuerId||(member.status||'active')!=='active')return false;
+ if(!member?.id||!issuerId||(member.status===undefined?'active':member.status)!=='active')return false;
  return member.role==='student'||(member.id===issuerId&&['secretary','admin'].includes(member.role));
 }
 export function eligibleBorrowers(members,issuerId){
