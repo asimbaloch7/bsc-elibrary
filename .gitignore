@@ -28,3 +28,7 @@ dist-ssr
 
 # Retired local demo; production application lives at repository root.
 /portal-v2/
+
+# Local Cloudflare runtime secrets
+.dev.vars
+.dev.vars.*

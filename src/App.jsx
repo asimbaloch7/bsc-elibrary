@@ -1,6 +1,7 @@
 import {lazy,Suspense} from 'react';
 import {LoadingScreen} from './components/LoadingSpinner';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import {PendingApproval} from './components/PendingApproval';
 import { Layout } from './components/Layout';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
@@ -43,6 +44,7 @@ export default function App() {
                 </PublicOnlyRoute>
               }
             />
+            <Route path="/pending-approval" element={<PendingApproval/>}/>
             <Route
               element={
                 <ProtectedRoute>

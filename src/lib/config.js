@@ -1,4 +1,4 @@
-export const LOAN_PERIOD_DAYS = 14;
+export const LOAN_PERIOD_DAYS = 30;
 
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
