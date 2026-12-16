@@ -31,3 +31,55 @@ test('independent deletion reads and credential exchange overlap without bypassi
  assert.equal(queries,2);assert.equal(mintStarted,true);assert.equal(locked,false);releaseQuery();
  await deletion;
 });
+
+const jwtHint=(uid,project='demo')=>'header.'+Buffer.from(JSON.stringify({sub:uid,aud:project})).toString('base64url')+'.signature';
+const demoEnv={FIREBASE_ADMIN_PROJECT_ID:'demo',FIREBASE_WEB_API_KEY:'key',FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'demo',client_email:'test',private_key:'test'})};
+const turn=()=>new Promise(r=>setImmediate(r));
+test('normal JWT overlaps identity lookup with both protected profile reads and both open-record queries',async()=>{
+ const calls=[];let releaseIdentity,queries=0,locked=false,minted=false,actorReads=0;
+ const token=jwtHint('a'),response=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const fetcher=async(url,init={})=>{
+  calls.push({url,method:init.method,authorization:init.headers?.Authorization});
+  if(url.includes('accounts:lookup')){await new Promise(r=>{releaseIdentity=r;});return response({users:[{localId:'a',emailVerified:true}]});}
+  if(url.endsWith('/users/a')){actorReads++;return response(profile('admin'));}
+  if(url.endsWith('/users/s'))return response(profile('student'));
+  if(url.includes(':runQuery')){queries++;return response([{}]);}
+  if(init.method==='PATCH'){assert.equal(queries,2);assert.equal(minted,true);locked=true;return response(profile('student','deleting'));}
+  if(url.includes('accounts:delete')){assert.equal(locked,true);assert.equal(queries,4);assert.equal(actorReads,2);return response({});}
+  if(url.endsWith(':commit'))return response({});
+  throw Error('Unexpected request');
+ };
+ const result=deleteAccount({env:demoEnv,token,uid:'s',fetcher,mintToken:async()=>{minted=true;return 'service-token';}});
+ await turn();
+ assert.equal(calls.length,5);assert.equal(queries,2);assert.equal(locked,false);assert.equal(minted,false);
+ assert.ok(calls.slice(1).every(c=>c.authorization==='Bearer '+token));
+ releaseIdentity();await result;
+ assert.ok(calls.find(c=>c.url.includes('accounts:delete')).authorization==='Bearer service-token');
+});
+test('forged UID hint, invalid identity, or revoked admin can never mint privileges or mutate',async()=>{
+ for(const [hint,identity,role] of [['other',{localId:'a',emailVerified:true},'admin'],['a',{localId:'a',emailVerified:false},'admin'],['a',{localId:'a',emailVerified:true,disabled:true},'admin'],['a',{localId:'a',emailVerified:true},'secretary']]){
+  const fetcher=async(url,init={})=>{
+   if(url.includes('accounts:lookup'))return Response.json({users:[identity]});
+   if(url.endsWith('/users/'+hint))return Response.json(profile(role));
+   if(url.endsWith('/users/s'))return Response.json(profile('student'));
+   if(url.includes(':runQuery'))return Response.json([{}]);
+   assert.fail('Unauthorized mutation: '+init.method);
+  };
+  await assert.rejects(deleteAccount({env:demoEnv,token:jwtHint(hint),uid:'s',fetcher,mintToken:()=>assert.fail('Must not mint privileged credentials')}));
+ }
+});
+test('post-lock checks fail closed when a loan appears or admin permission is removed',async()=>{
+ for(const mode of ['loan','role']){
+  let locked=false,actorReads=0,queries=0;
+  const fetcher=async(url,init={})=>{
+   if(url.includes('accounts:lookup'))return Response.json({users:[{localId:'a',emailVerified:true}]});
+   if(url.endsWith('/users/a'))return Response.json(profile(++actorReads>1&&mode==='role'?'secretary':'admin'));
+   if(url.endsWith('/users/s'))return Response.json(profile('student'));
+   if(url.includes(':runQuery')){queries++;return Response.json(locked&&mode==='loan'?[{document:{name:'loan'}}]:[{}]);}
+   if(init.method==='PATCH'){locked=true;return Response.json(profile('student','deleting'));}
+   assert.fail('No authentication deletion or cleanup can happen');
+  };
+  await assert.rejects(deleteAccount({env:demoEnv,token:jwtHint('a'),uid:'s',fetcher,mintToken:async()=>'service-token'}));
+  assert.equal(locked,true);assert.equal(queries,4);
+ }
+});

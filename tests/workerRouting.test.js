@@ -28,6 +28,7 @@ test('deletion API preserves shared auth, origin and configuration checks', asyn
   const missingAuth = await worker.fetch(post(), noAssets);
   assert.equal(missingAuth.status, 401);
   assert.equal(missingAuth.headers.get('Cache-Control'), 'no-store');
+  assert.match(missingAuth.headers.get('Server-Timing'),/^total;dur=[0-9.]+$/);
   const wrongOrigin = await worker.fetch(post({ Origin: 'https://different.example.test' }), noAssets);
   assert.equal(wrongOrigin.status, 403);
   const missingConfig = await worker.fetch(post({ Authorization: 'Bearer test-token' }), noAssets);
