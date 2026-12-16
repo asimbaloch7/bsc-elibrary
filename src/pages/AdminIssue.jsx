@@ -16,7 +16,8 @@ export function AdminIssue() {
   const {user}=useAuth();
   const uid=user?.uid;
   const [params] = useSearchParams();
-  const {books,loading,error:bookError,retry}=useLibraryBooks();
+  const {books,loading:initialLoading,complete,error:bookError,retry}=useLibraryBooks();
+  const loading=initialLoading||(!complete&&!bookError);
   const [students, setStudents] = useState([]);
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');

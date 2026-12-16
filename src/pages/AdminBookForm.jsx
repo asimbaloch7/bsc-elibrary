@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { compressCover } from '../lib/covers';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
+import {useCatalogPeek} from '../context/BooksContext';
 import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
 
@@ -20,6 +21,7 @@ const emptyForm = {
 
 export function AdminBookForm() {
   const { bookId } = useParams();
+  const peekCatalog=useCatalogPeek();
   const isEdit = Boolean(bookId);
   const toast = useToast();
   const navigate = useNavigate();
@@ -36,7 +38,8 @@ export function AdminBookForm() {
     setFile(null);setProgress(0);setExisting(null);setForm(emptyForm);setLoading(isEdit);
     if (!isEdit) return undefined;
     let active = true;
-    getBook(bookId).then((book) => {
+    const cached=peekCatalog().books.find(book=>book.id===bookId&&!book.archived);
+    (cached?Promise.resolve(cached):getBook(bookId)).then((book) => {
       if (!active) return;
       if (!book) {
         toast.error('That book was not found.');
@@ -57,7 +60,7 @@ export function AdminBookForm() {
     return () => {
       active = false;
     };
-  }, [bookId, isEdit, navigate, toast]);
+  }, [bookId, isEdit, navigate, toast,peekCatalog]);
 
   function update(field) {
     return (event) => setForm((current) => ({ ...current, [field]: event.target.value }));

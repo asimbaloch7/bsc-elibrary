@@ -1,3 +1,5 @@
+import {Suspense} from 'react';
+import {LoadingSpinner} from './LoadingSpinner';
 import { Outlet } from 'react-router-dom';
 import { Footer } from './Footer';
 import { Navbar } from './Navbar';
@@ -11,7 +13,7 @@ export function Layout() {
     <CategoriesProvider><BooksProvider key={user.uid}><div className="app-shell">
       <Navbar />
       <main className="app-main">
-        <Outlet />
+        <Suspense fallback={<LoadingSpinner label="Opening page…"/>}><Outlet /></Suspense>
       </main>
       <Footer />
     </div></BooksProvider></CategoriesProvider>

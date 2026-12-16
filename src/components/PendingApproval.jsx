@@ -4,7 +4,7 @@ import {Clock,ShieldCheck,Mail} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 import {membershipGate,PENDING_MESSAGE} from '../lib/membership.js';
 import {LoadingScreen} from './LoadingSpinner';
-import logo from '../assets/logo.png';
+import logo from '../assets/logo-256.webp';
 export function PendingApproval(){
  const {user,profile,verified,loading,retryProfile,refreshVerification,resend,logout}=useAuth();
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');

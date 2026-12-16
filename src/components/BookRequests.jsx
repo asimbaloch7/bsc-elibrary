@@ -1,7 +1,7 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useAuth} from '../context/AuthContext';
-import {subscribeRequests,resolveRequest,watchBookRequest,requestBook} from '../services/requests';
+import {subscribeRequests,resolveRequest,watchBookRequest,requestBook,prepareBookRequest} from '../services/requests';
 import {issueBook} from '../services/borrows';
 import {formatDate} from '../lib/dates';
 import {libraryError} from '../lib/firestoreErrors.js';
@@ -9,13 +9,14 @@ import {libraryError} from '../lib/firestoreErrors.js';
 const labels={pending:'Pending review',issued:'Issued',declined:'Declined',cancelled:'Cancelled'};
 export function RequestBookButton({book}){
  const {user,profile}=useAuth();const uid=user?.uid;
+ const prepared=useMemo(()=>uid&&book.id?prepareBookRequest(uid,book.id):null,[uid,book.id]);
  const [record,setRecord]=useState(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[attempt,setAttempt]=useState(0);
- useEffect(()=>{if(!uid||!book.id)return;setReady(false);setRecord(null);setError('');setMessage('');return watchBookRequest(uid,book.id,r=>{setRecord(r);setError('');setReady(true);},e=>{setError(libraryError(e));setReady(false);});},[uid,book.id,attempt]);
- async function submit(){setBusy(true);setError('');setMessage('');try{await requestBook(uid,book,profile,record);setMessage('Request sent to the Education Secretary. Track it in My Books.');}catch(e){setError(libraryError(e));}finally{setBusy(false);}}
+ useEffect(()=>{if(!uid||!book.id)return;setReady(false);setRecord(null);setError('');setMessage('');prepared?.warm();return watchBookRequest(uid,book.id,r=>{setRecord(r);setError('');setReady(true);},e=>{setError(libraryError(e));setReady(false);});},[uid,book.id,attempt,prepared]);
+ async function submit(){setBusy(true);setError('');setMessage('');try{await requestBook(uid,book,profile,record,prepared);setMessage('Request sent to the Education Secretary. Track it in My Books.');}catch(e){setError(libraryError(e));}finally{setBusy(false);}}
  const pending=record?.status==='pending';
- return <section className="book-request-action"><button type="button" className="btn btn-primary" disabled={!ready||busy||pending} onClick={submit}>{busy?'Sending request…':pending?'Request pending':!ready?'Checking request…':Number(book.availableCopies)>0?'Request this book':'Request when available'}</button>
+ return <section className="book-request-action"><button type="button" className="btn btn-primary" disabled={!ready||busy||pending} onPointerDown={()=>prepared?.warm()} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')prepared?.warm();}} onClick={submit}>{busy?'Sending request…':pending?'Request pending':!ready?'Checking request…':Number(book.availableCopies)>0?'Request this book':'Request when available'}</button>
  <p className="muted">{pending?'The library staff will review your request.':Number(book.availableCopies)>0?'The Education Secretary will approve and issue your requested copy.':'All copies may be out. You can still request this title; stock is not reserved.'} <Link to="/my-books">My Books</Link></p>
- {busy&&<p className="muted" role="status">Waiting for the server to confirm your request. Please keep this page open.</p>}{message&&<p className="banner banner-success" role="status">{message}</p>}{error&&<div role="alert" className="banner banner-error">{error} {!ready&&<button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button>}</div>}</section>;
+ {busy&&<p className="muted" role="status">Submitting your request securely. It will show as pending once the server confirms it.</p>}{message&&<p className="banner banner-success" role="status">{message}</p>}{error&&<div role="alert" className="banner banner-error">{error} {!ready&&<button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button>}</div>}</section>;
 }
 export function RequestList({staff=false,preview=false,onIssued}){
  const {user}=useAuth();const uid=user?.uid;
