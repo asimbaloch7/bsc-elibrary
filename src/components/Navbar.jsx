@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link,NavLink,useLocation,useNavigate} from 'react-router-dom';
 import {BookOpen,Library,ClipboardList,LogOut,Menu,X,ChevronDown,User,LayoutDashboard,Users,FolderOpen,PlusCircle} from 'lucide-react';
-import logo from '../assets/logo.png';
+import logo from '../assets/logo-256.webp';
 import {useAuth} from '../context/AuthContext';
+import {preloadMyBooks} from '../lib/routePreload.js';
 const catalog={to:'/',label:'Explore books',icon:Library};
 const staffGroups=[{label:'Library',icon:BookOpen,items:[{to:'/admin/books',label:'Manage books',icon:BookOpen},{to:'/admin/categories',label:'Categories',icon:FolderOpen}]},{label:'Circulation',icon:ClipboardList,items:[{to:'/admin/requests',label:'Book requests',icon:ClipboardList},{to:'/admin/issue',label:'Issue book',icon:PlusCircle},{to:'/admin/activity',label:'Borrow activity',icon:ClipboardList}]}];
-function NavItem({item,close}){const Icon=item.icon;return <NavLink end={item.to==='/'} to={item.to} onClick={close} className={({isActive})=>'nav-item'+(isActive?' is-active':'')}><Icon size={17} aria-hidden="true"/><span>{item.label}</span></NavLink>;}
+function NavItem({item,close}){const Icon=item.icon;return <NavLink end={item.to==='/'} to={item.to} onPointerEnter={item.to==='/my-books'?preloadMyBooks:undefined} onFocus={item.to==='/my-books'?preloadMyBooks:undefined} onClick={close} className={({isActive})=>'nav-item'+(isActive?' is-active':'')}><Icon size={17} aria-hidden="true"/><span>{item.label}</span></NavLink>;}
 export function Navbar(){
  const {profile,logout,isAdmin}=useAuth();const navigate=useNavigate(),location=useLocation();const [open,setOpen]=useState(false),[menu,setMenu]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);const root=useRef(null);
  const close=()=>{setOpen(false);setMenu('');};
@@ -16,7 +17,7 @@ export function Navbar(){
  function group(g){const Icon=g.icon;const active=g.items.some(i=>location.pathname===i.to||location.pathname.startsWith(i.to+'/'));return <div className="nav-group" key={g.label}><button data-trigger={g.label} type="button" className={'nav-item nav-trigger'+(active?' is-active':'')} aria-expanded={menu===g.label} aria-controls={'nav-'+g.label} onClick={()=>setMenu(v=>v===g.label?'':g.label)}><Icon size={17} aria-hidden="true"/>{g.label}<ChevronDown size={14}/></button><div id={'nav-'+g.label} className={'nav-dropdown'+(menu===g.label?' is-open':'')}><span className="nav-group-label">{g.label}</span>{g.items.map(i=><NavItem key={i.to} item={i} close={close}/>)}</div></div>;}
  return <header className="navbar modern-nav" ref={root}><div className="navbar-inner">
  <Link to="/" className="brand" onClick={close}><img src={logo} alt=""/><span><strong>BSC E-Library</strong><small>Peshawar</small></span></Link>
- <div className="mobile-nav-actions">{!isAdmin&&<NavLink to="/my-books" className="mobile-mybooks" onClick={close} aria-label="My books"><BookOpen size={19}/><span>My books</span></NavLink>}<button data-trigger="mobile" type="button" className="menu-toggle" aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open} aria-controls="primary-nav" onClick={()=>{setOpen(v=>!v);setMenu('');}}>{open?<X size={23}/>:<Menu size={23}/>}</button></div>
+ <div className="mobile-nav-actions">{!isAdmin&&<NavLink to="/my-books" onPointerDown={preloadMyBooks} className="mobile-mybooks" onClick={close} aria-label="My books"><BookOpen size={19}/><span>My books</span></NavLink>}<button data-trigger="mobile" type="button" className="menu-toggle" aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open} aria-controls="primary-nav" onClick={()=>{setOpen(v=>!v);setMenu('');}}>{open?<X size={23}/>:<Menu size={23}/>}</button></div>
  <nav id="primary-nav" aria-label="Main navigation" className={'nav-links'+(open?' is-open':'')}>
  <NavItem item={catalog} close={close}/>
  {isAdmin?<><NavItem item={{to:'/admin/dashboard',label:'Dashboard',icon:LayoutDashboard}} close={close}/>{staffGroups.map(group)}<NavItem item={{to:'/admin/members',label:'Members',icon:Users}} close={close}/><NavItem item={{to:'/admin/reports',label:'Reports',icon:ClipboardList}} close={close}/></>:<NavItem item={{to:'/my-books',label:'My books',icon:BookOpen}} close={close}/>}

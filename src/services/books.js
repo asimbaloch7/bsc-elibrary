@@ -1,8 +1,16 @@
-import {collection,doc,getDoc,onSnapshot,orderBy,query,serverTimestamp,runTransaction,writeBatch,updateDoc} from 'firebase/firestore';
+import {collection,doc,getDoc,onSnapshot,orderBy,query,limit,serverTimestamp,runTransaction,writeBatch,updateDoc} from 'firebase/firestore';
 import {db} from '../lib/firebase';import {mapDoc} from './users';import {inventory} from '../lib/libraryLogic.js';import {bookFields,planBookEdit,bookTransactionPatch,saveBookEdit} from '../lib/bookEditing.js';
-export function subscribeToBooks(next,error,includeArchived=false){const cache=new Map();return onSnapshot(query(collection(db,'books'),orderBy('title')),s=>{for(const change of s.docChanges()){if(change.type==='removed')cache.delete(change.doc.id);else cache.set(change.doc.id,mapDoc(change.doc));}next(s.docs.map(d=>cache.get(d.id)).filter(b=>includeArchived||!b.archived));},error);}
+export function subscribeToBooks(next,error,includeArchived=false,max=null){
+ const cache=new Map();
+ const source=query(collection(db,'books'),orderBy('title'),...(max?[limit(max)]:[]));
+ return onSnapshot(source,{includeMetadataChanges:true},s=>{
+  for(const change of s.docChanges()){if(change.type==='removed')cache.delete(change.doc.id);else cache.set(change.doc.id,mapDoc(change.doc));}
+  if(s.metadata.fromCache||s.metadata.hasPendingWrites)return;
+  next(s.docs.map(d=>cache.get(d.id)).filter(b=>includeArchived||!b.archived),{complete:max===null||s.size<max});
+ },error);
+}
 export async function getBook(id){const s=await getDoc(doc(db,'books',id));return s.exists()?mapDoc(s):null;}
-export function subscribeToBook(id,next,error){return onSnapshot(doc(db,'books',id),s=>next(s.exists()&&!s.data().archived?mapDoc(s):null),error);}
+export function subscribeToBook(id,next,error){return onSnapshot(doc(db,'books',id),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()&&!s.data().archived?mapDoc(s):null);},error);}
 // New compressed covers live separately; existing URLs remain compatible.
 function coverFields(url){return {coverImageUrl:url||'',coverImagePublicId:'',coverVersion:null};}
 function coverWrite(writer,ref,url){

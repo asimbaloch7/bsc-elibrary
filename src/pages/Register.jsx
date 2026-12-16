@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
-import logo from '../assets/logo.png';
+import logo from '../assets/logo-256.webp';
 
 export function Register() {
   const { register, google, configured } = useAuth();

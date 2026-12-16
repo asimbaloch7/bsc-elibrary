@@ -200,3 +200,9 @@
 @media(prefers-reduced-motion:reduce) {
   .library-book-card {transition:none}
 }
+
+.catalog-skeleton{min-height:300px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;display:grid;gap:12px;padding-bottom:18px;align-content:start}
+.catalog-skeleton div{height:205px;background:#e5ece8}
+.catalog-skeleton span{height:13px;width:76%;margin:0 14px;border-radius:4px;background:#e5ece8}
+.catalog-skeleton span:last-child{width:54%}
+@media(prefers-reduced-motion:no-preference){.catalog-skeleton{animation:catalog-loading 1.4s ease-in-out infinite alternate}@keyframes catalog-loading{to{opacity:.65}}}

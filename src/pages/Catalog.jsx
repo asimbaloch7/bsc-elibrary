@@ -1,17 +1,21 @@
 import {useDeferredValue,useEffect,useMemo,useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
 import {BookGrid} from '../components/BookGrid';
-import {LoadingSpinner} from '../components/LoadingSpinner';
+import {CatalogSkeleton} from '../components/BookGrid';
+import {CATALOG_PAGE_SIZE as PAGE_SIZE} from '../lib/catalogStore.js';
 import {SearchBar} from '../components/SearchBar';
 import {useCategories} from '../context/CategoriesContext';
 import {useLibraryBooks} from '../context/BooksContext';
 import {BookOpen,Grid2X2,List} from 'lucide-react';
-const PAGE_SIZE=24;
 export function Catalog(){
- const {books,loading,error,retry}=useLibraryBooks();
  const [view,setView]=useState('grid'),[shown,setShown]=useState(PAGE_SIZE);
  const [params,setParams]=useSearchParams();const search=params.get('q')||'',category=params.get('category')||'all',availability=params.get('availability')||'all',sort=params.get('sort')||'title';
+ const applyingFilter=Boolean(search||category!=='all'||availability!=='all'||sort!=='title');
+ const requiresFull=applyingFilter||shown>PAGE_SIZE;
+ const {books,complete,loading,error,retry}=useLibraryBooks(false,{complete:requiresFull});
  const {options,label,activeValue,ready,error:categoryError}=useCategories();
+ const searchingFull=applyingFilter&&(!complete||(!ready&&!categoryError));
+ const loadingMore=shown>PAGE_SIZE&&!complete&&!applyingFilter;
  function filter(key,value,defaultValue=''){setShown(PAGE_SIZE);setParams(previous=>{const next=new URLSearchParams(previous);if(value===defaultValue||!value)next.delete(key);else next.set(key,value);return next;},{replace:true});}
  const deferredSearch=useDeferredValue(search);
  const indexed=useMemo(()=>books.map(book=>({book,category:activeValue(book.category),search:[book.title,book.author,book.isbn,label(book.category)].join(' ').toLowerCase()})),[books,label,activeValue]);
@@ -21,9 +25,9 @@ export function Catalog(){
  const popular=options.filter(o=>['History','Literature','Novels & Fiction','Baloch History & Culture','Philosophy','Poetry'].includes(o.value));
  return <div className="page catalog-page">
  <section className="catalog-intro"><div className="catalog-intro-copy"><p className="eyebrow"><BookOpen size={15}/> BSC Student Library</p><h1>Find your next book.</h1><p className="muted">Search the library by title, author, ISBN or subject.</p></div><SearchBar value={search} onChange={v=>filter('q',v)} placeholder="Search books, authors, ISBN…"/><div className="category-chips" aria-label="Popular categories"><button type="button" aria-pressed={category==='all'} onClick={()=>filter('category','all','all')}>All books</button>{popular.map(o=><button type="button" key={o.value} aria-pressed={category===o.value} onClick={()=>filter('category',o.value,'all')}>{o.name}</button>)}</div></section>
- <div className="catalog-toolbar"><div className="result-count"><h2>{search?'Search results':'Browse collection'}</h2><p className="muted" role="status">{error?'Catalog unavailable':loading?'Loading titles…':filtered.length+' '+(filtered.length===1?'book':'books')}</p></div><div className="catalog-filters"><select aria-label="Category" value={category} onChange={e=>filter('category',e.target.value,'all')}><option value="all">All categories</option>{options.map(o=><option key={o.value} value={o.value}>{o.name}</option>)}</select><select aria-label="Availability" value={availability} onChange={e=>filter('availability',e.target.value,'all')}><option value="all">Any availability</option><option value="available">Available now</option><option value="out">All copies out</option></select><select aria-label="Sort books" value={sort} onChange={e=>filter('sort',e.target.value,'title')}><option value="title">Title A–Z</option><option value="recent">Recently added</option><option value="available">Most available</option></select><div className="view-switch" aria-label="Catalog layout"><button type="button" aria-label="Grid view" aria-pressed={view==='grid'} onClick={()=>setView('grid')}><Grid2X2 size={19}/></button><button type="button" aria-label="List view" aria-pressed={view==='list'} onClick={()=>setView('list')}><List size={19}/></button></div></div></div>
+ <div className="catalog-toolbar"><div className="result-count"><h2>{search?'Search results':'Browse collection'}</h2><p className="muted" role="status">{error?'Catalog unavailable':loading?'Loading titles…':searchingFull?'Searching the full library…':complete?filtered.length+' '+(filtered.length===1?'book':'books'):'Showing the first '+Math.min(shown,filtered.length)+' titles'}</p></div><div className="catalog-filters"><select aria-label="Category" disabled={!ready} value={category} onChange={e=>filter('category',e.target.value,'all')}><option value="all">All categories</option>{options.map(o=><option key={o.value} value={o.value}>{o.name}</option>)}</select><select aria-label="Availability" value={availability} onChange={e=>filter('availability',e.target.value,'all')}><option value="all">Any availability</option><option value="available">Available now</option><option value="out">All copies out</option></select><select aria-label="Sort books" value={sort} onChange={e=>filter('sort',e.target.value,'title')}><option value="title">Title A–Z</option><option value="recent">Recently added</option><option value="available">Most available</option></select><div className="view-switch" aria-label="Catalog layout"><button type="button" aria-label="Grid view" aria-pressed={view==='grid'} onClick={()=>setView('grid')}><Grid2X2 size={19}/></button><button type="button" aria-label="List view" aria-pressed={view==='list'} onClick={()=>setView('list')}><List size={19}/></button></div></div></div>
  {(search||category!=='all'||availability!=='all'||sort!=='title')&&<div><button type="button" className="btn btn-ghost btn-sm" onClick={reset}>Clear filters</button></div>}
  {(error||categoryError)&&<div className="banner banner-error" role="alert">{error||categoryError} <button className="btn btn-ghost" onClick={()=>error?retry():window.location.reload()}>Retry</button></div>}
- {loading||(!ready&&!categoryError)?<LoadingSpinner label="Loading the catalog…"/>:error||categoryError?null:<><BookGrid books={filtered.slice(0,shown)} view={view}/>{filtered.length>shown&&<button className="btn btn-ghost load-more" onClick={()=>setShown(v=>v+PAGE_SIZE)}>Show more books ({filtered.length-shown} remaining)</button>}</>}
+ {error?null:loading||searchingFull||(!complete&&!filtered.length)?<CatalogSkeleton/>:<><BookGrid books={filtered.slice(0,shown)} view={view}/>{(!complete||filtered.length>shown)&&<button className="btn btn-ghost load-more" disabled={loadingMore} onClick={()=>setShown(v=>v+PAGE_SIZE)}>{loadingMore?'Loading more titles…':'Show more books'}{complete?' ('+(filtered.length-shown)+' remaining)':''}</button>}</>}
  </div>;
 }

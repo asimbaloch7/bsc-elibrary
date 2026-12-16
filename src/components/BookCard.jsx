@@ -1,4 +1,5 @@
 import {Link} from 'react-router-dom';
+import {preloadBookDetails} from '../lib/routePreload.js';
 import {ArrowRight,BookMarked} from 'lucide-react';
 import {memo,useState} from 'react';
 import {useBookCover} from './useBookCover';
@@ -16,7 +17,7 @@ export const BookCard=memo(function BookCard({book}){
   const {ref,url}=useBookCover(book,{lazy:true});
   const hasCover=Boolean(url)&&failed!==url;
   return (
-    <Link to={'/books/'+book.id} className="book-card library-book-card" aria-label={book.title+' by '+(book.author||'Unknown author')+', '+(available>0?available+' copies available':'all copies out')+'. View book'}>
+    <Link to={'/books/'+book.id} className="book-card library-book-card" onPointerEnter={preloadBookDetails} onFocus={preloadBookDetails} onPointerDown={preloadBookDetails} aria-label={book.title+' by '+(book.author||'Unknown author')+', '+(available>0?available+' copies available':'all copies out')+'. View book'}>
       <div ref={ref} className="book-cover library-card-media">
         {hasCover
           ? <img src={url} alt="" loading="lazy" decoding="async" onError={()=>setFailed(url)}/>

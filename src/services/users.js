@@ -1,4 +1,4 @@
-import {collection,doc,getDoc,getDocFromServer,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot,query,where,limit,Timestamp} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot,query,where,limit,Timestamp} from 'firebase/firestore';
 import {isActiveMember,canSuspendMember} from '../lib/accountStatus.js';
 import {db} from '../lib/firebase';
 import {newStudentFields,canApproveStudent} from '../lib/membership.js';
@@ -7,19 +7,17 @@ import {confirmedMemberRows} from '../lib/memberDirectory.js';
 import {profileStageError} from '../lib/profileBootstrap.js';
 export function mapDoc(s){return {...s.data(),id:s.id};}
 export async function getUserProfile(uid){const s=await getDoc(doc(db,'users',uid));return s.exists()?mapDoc(s):null;}
-export async function createStudentProfile({uid,name,email}){
-  if(!uid||!email)throw Error('A valid email account is required.');
-  const ref=doc(db,'users',uid);
-  let existing;
-  try{existing=await getDocFromServer(ref);}catch(err){throw profileStageError('profile-read',err);}
-  if(existing.exists())return mapDoc(existing);
-  try{
-    await runTransaction(db,async tx=>{
-      if((await tx.get(ref)).exists())return;
-      tx.set(ref,{...newStudentFields({name,email}),createdAt:serverTimestamp()});
-    });
-  }catch(err){throw profileStageError('profile-create',err);}
-  try{const result=await getDocFromServer(ref);if(!result.exists())throw Error('Profile not found after creation.');return mapDoc(result);}catch(err){throw profileStageError('profile-read',err);}
+// Called only after the server listener confirms absence. The transaction
+// protects against concurrent registrations and does not overwrite a profile.
+export async function createMissingStudentProfile({uid,name,email}){
+ if(!uid||!email)throw Error('A valid email account is required.');
+ const ref=doc(db,'users',uid);
+ try{
+  await runTransaction(db,async tx=>{
+   if((await tx.get(ref)).exists())return;
+   tx.set(ref,{...newStudentFields({name,email}),createdAt:serverTimestamp()});
+  });
+ }catch(err){throw profileStageError('profile-create',err);}
 }
 export function watchProfile(uid,next,error){return onSnapshot(doc(db,'users',uid),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()?mapDoc(s):null);},error);}
 export async function getMembers(){const s=await getDocs(collection(db,'users'));return s.docs.map(mapDoc).sort((a,b)=>(a.name||'').localeCompare(b.name||''));}

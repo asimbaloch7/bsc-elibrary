@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
-import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import {RequestList} from '../components/BookRequests';
@@ -44,7 +43,6 @@ export function StudentBooks() {
   }, [records,closed]);
 
   useEffect(()=>{if(!user?.uid||!historyReady)return;let active=true;setReadCount(null);countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,closed,attempt]);
-  if (loading) return <LoadingSpinner label="Loading your shelf…" />;
 
   return (
     <div className="page">
@@ -58,10 +56,10 @@ export function StudentBooks() {
 
       {error&&<p className="banner banner-error">{error}</p>}
       {(activeError||historyError||countError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError}</p><button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry loading records</button></div>}
-      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError?'—':current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{countError?'—':readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
+      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError||loading?'—':current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{countError?'—':readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
       <section className="panel">
         <h2>Currently borrowed</h2>
-        {activeError?<p>Active loans could not be loaded.</p>:current.length === 0 ? (
+        {activeError?<p>Active loans could not be loaded.</p>:loading?<p role="status">Loading active loans…</p>:current.length === 0 ? (
           <EmptyState
             title="Nothing on loan right now"
             body="When a librarian issues you a book, it will show up here with the due date."

@@ -16,7 +16,8 @@ import { bookHasActiveBorrows } from '../services/borrows';
 function TableCover({book}){const {ref,url}=useBookCover(book,{lazy:true});return <span ref={ref} className="mini-cover" style={{display:'inline-grid',overflow:'hidden'}}>{url&&<img src={url} alt="" loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'cover'}}/>}</span>;}
 export function AdminBooks() {
   const toast = useToast();
-  const {books,loading,error:loadError,retry}=useLibraryBooks(true);
+  const {books,loading:initialLoading,complete,error:loadError,retry}=useLibraryBooks(true);
+  const loading=initialLoading||(!complete&&!loadError);
   const {options,label,activeValue}=useCategories();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');

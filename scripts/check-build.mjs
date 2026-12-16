@@ -26,3 +26,10 @@ assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/Permissions-Policy
 
 assert.deepEqual(JSON.parse(await readFile(resolve(dist,'_routes.json'),'utf8')),{version:1,include:['/api/admin/delete-account'],exclude:[]},'Only the account deletion API should invoke Pages Functions');
 assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/X-Robots-Tag:\s*noindex, nofollow/i,'Private portal indexing deterrent missing');
+
+const headers=await readFile(resolve(dist,'_headers'),'utf8');
+assert.match(headers,/\/assets\/\*\s*\n\s*Cache-Control:\s*public, max-age=31536000, immutable/i,'Hashed static assets must be cached');
+assert.doesNotMatch(headers,/^\/\*\s*\n\s*Cache-Control:.*immutable/im,'Do not cache HTML or private API responses as immutable');
+const icon=index.match(/<link rel="icon"[^>]+href="([^"]+)"/)?.[1];
+assert(icon?.startsWith('/assets/'),'Favicon should use the same hashed logo as the app');
+assert((await stat(resolve(dist,icon.slice(1)))).size<30_000,'Startup logo must stay under 30 KB');

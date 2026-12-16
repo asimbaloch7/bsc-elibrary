@@ -1,4 +1,5 @@
 import {lazy,Suspense} from 'react';
+import {loadBookDetails,loadMyBooks} from './lib/routePreload.js';
 import {LoadingScreen} from './components/LoadingSpinner';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {PendingApproval} from './components/PendingApproval';
@@ -11,11 +12,11 @@ const AdminActivity=lazy(()=>import('./pages/AdminActivity').then(m=>({default:m
 const AdminBookForm=lazy(()=>import('./pages/AdminBookForm').then(m=>({default:m.AdminBookForm})));
 const AdminBooks=lazy(()=>import('./pages/AdminBooks').then(m=>({default:m.AdminBooks})));
 const AdminIssue=lazy(()=>import('./pages/AdminIssue').then(m=>({default:m.AdminIssue})));
-const BookDetails=lazy(()=>import('./pages/BookDetails').then(m=>({default:m.BookDetails})));
-const Catalog=lazy(()=>import('./pages/Catalog').then(m=>({default:m.Catalog})));
+const BookDetails=lazy(()=>loadBookDetails().then(m=>({default:m.BookDetails})));
+import {Catalog} from './pages/Catalog';
 import { Login } from './pages/Login';
 const Register=lazy(()=>import('./pages/Register').then(m=>({default:m.Register})));
-const StudentBooks=lazy(()=>import('./pages/StudentBooks').then(m=>({default:m.StudentBooks})));
+const StudentBooks=lazy(()=>loadMyBooks().then(m=>({default:m.StudentBooks})));
 const Dashboard=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Dashboard})));
 const Members=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Members})));
 const Categories=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Categories})));

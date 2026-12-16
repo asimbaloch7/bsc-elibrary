@@ -7,6 +7,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import {RequestBookButton} from '../components/BookRequests';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
+import {useCatalogBook} from '../context/BooksContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {libraryError} from '../lib/firestoreErrors.js';
@@ -20,26 +21,28 @@ export function BookDetails() {
   const {label}=useCategories();
   const toast = useToast();
   const navigate = useNavigate();
-  const [book, setBook] = useState(null);
+  const cached=useCatalogBook(bookId);
+  const [details,setDetails]=useState(null);
+  const book=cached||(details?.id===bookId?details.book:null);
   const {url:coverUrl}=useBookCover(book);
   const [borrows, setBorrows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [bookError,setBookError]=useState(''),[borrowError,setBorrowError]=useState(''),[borrowReady,setBorrowReady]=useState(false),[attempt,setAttempt]=useState(0);
+  const loading=!cached&&details?.id!==bookId;
+  const bookError=cached?'':details?.id===bookId?details.error:'';
+  const [borrowError,setBorrowError]=useState(''),[borrowReady,setBorrowReady]=useState(false),[attempt,setAttempt]=useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const hasCached=Boolean(cached);
+  useEffect(()=>{
+    setDetails(null);
+    if(hasCached)return;
+    return subscribeToBook(bookId,book=>setDetails({id:bookId,book,error:''}),err=>setDetails({id:bookId,book:null,error:libraryError(err)}));
+  },[bookId,hasCached,attempt]);
   useEffect(() => {
-    setLoading(true);setBook(null);setBookError('');setBorrowError('');setBorrowReady(false);setBorrows([]);
-    const unsubBook = subscribeToBook(bookId, (nextBook) => {
-      setBook(nextBook);setBookError('');
-      setLoading(false);
-    },err=>{setLoading(false);setBookError(libraryError(err));});
-    const unsubBorrows = isAdmin ? subscribeToBookBorrows(bookId, rows=>{setBorrows(rows);setBorrowError('');setBorrowReady(true);},err=>{setBorrowError(libraryError(err));setBorrowReady(false);}) : () => {};
-    return () => {
-      unsubBook();
-      unsubBorrows();
-    };
-  }, [bookId, isAdmin, attempt]);
+    setBorrowError('');setBorrowReady(false);setBorrows([]);
+    if(!isAdmin)return;
+    return subscribeToBookBorrows(bookId,rows=>{setBorrows(rows);setBorrowError('');setBorrowReady(true);},err=>{setBorrowError(libraryError(err));setBorrowReady(false);});
+  }, [bookId,isAdmin,attempt]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
