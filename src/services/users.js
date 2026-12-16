@@ -3,6 +3,7 @@ import {isActiveMember,canSuspendMember} from '../lib/accountStatus.js';
 import {db} from '../lib/firebase';
 import {newStudentFields,canApproveStudent} from '../lib/membership.js';
 import {eligibleBorrowers} from '../lib/borrowerEligibility.js';
+import {confirmedMemberRows} from '../lib/memberDirectory.js';
 import {profileStageError} from '../lib/profileBootstrap.js';
 export function mapDoc(s){return {...s.data(),id:s.id};}
 export async function getUserProfile(uid){const s=await getDoc(doc(db,'users',uid));return s.exists()?mapDoc(s):null;}
@@ -22,8 +23,18 @@ export async function createStudentProfile({uid,name,email}){
 }
 export function watchProfile(uid,next,error){return onSnapshot(doc(db,'users',uid),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()?mapDoc(s):null);},error);}
 export async function getMembers(){const s=await getDocs(collection(db,'users'));return s.docs.map(mapDoc).sort((a,b)=>(a.name||'').localeCompare(b.name||''));}
+// One server-confirmed listener replaces a complete directory reload after
+// each write and also observes deletion locks or changes by other staff.
+export function watchMembers(next,error){
+ return onSnapshot(collection(db,'users'),{includeMetadataChanges:true},s=>{
+  const rows=confirmedMemberRows(s);if(rows)next(rows);
+ },error);
+}
 export async function getStudents(){return (await getMembers()).filter(u=>u.role==='student'&&isActiveMember(u));}
-export async function updateAccess(uid,role,status){if(!['student','secretary','admin'].includes(role)||!['active','suspended'].includes(status))throw Error('Invalid access settings.');await updateDoc(doc(db,'users',uid),{role,status});}
+export async function updateAccess(uid,key,value,legacyStatus=false){
+ if(!((key==='role'&&['student','secretary','admin'].includes(value))||(key==='status'&&['active','suspended'].includes(value))))throw Error('Invalid access settings.');
+ await updateDoc(doc(db,'users',uid),{...(key==='role'&&legacyStatus?{status:'active'}:{}),[key]:value});
+}
 export async function updateMemberProfile(uid,v){await updateDoc(doc(db,'users',uid),{name:String(v.name).trim().slice(0,100),university:String(v.university||'').trim().slice(0,150),department:String(v.department||'').trim().slice(0,150)});}
 
 export async function getBorrowers(issuerId){return eligibleBorrowers(await getMembers(),issuerId);}
@@ -43,7 +54,7 @@ export async function setTimedSuspension(actor,target,days){
  await updateDoc(doc(db,'users',target.id),{suspendedUntil:days===null?null:Timestamp.fromMillis(Date.now()+days*86400000),suspensionBy:actor.id,suspensionAt:serverTimestamp()});
 }
 export async function permanentlyDeleteMember(user,targetId){
- const token=await user.getIdToken(true);
+ const token=await user.getIdToken();
  const response=await fetch('/api/admin/delete-account',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({uid:targetId}),cache:'no-store'});
  const data=await response.json().catch(()=>null);
  if(!data)throw Error('Secure deletion endpoint is not available. Configure Cloudflare Pages Functions; local Vite alone cannot delete Authentication accounts.');

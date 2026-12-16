@@ -37,9 +37,13 @@ export async function deleteAccount({env,token,uid,fetcher=fetch,mintToken=googl
  const actorId=identity.localId;
  if(actorId===uid)throw new ApiError(403,'You cannot delete your own account.');
  const root='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/databases/(default)/documents';
- const actorResult=await jsonCall(fetcher,root+'/users/'+actorId,token);
+ // Both reads use the caller's token and Firestore rules; validate the
+ // actor before using the target result or obtaining privileged credentials.
+ const [actorResult,targetResult]=await Promise.all([
+  jsonCall(fetcher,root+'/users/'+actorId,token),
+  jsonCall(fetcher,root+'/users/'+uid,token)
+ ]);
  if(!actorResult.ok||field(actorResult.data,'role')!=='admin'||!active(actorResult.data))throw new ApiError(403,'Only an active administrator may delete accounts.');
- const targetResult=await jsonCall(fetcher,root+'/users/'+uid,token);
  if(!targetResult.ok&&targetResult.status!==404)throw new ApiError(403,'Account access denied.');
  const target=targetResult.ok?targetResult.data:null;
  validateDeletionTarget(actorId,actorResult.data,uid,target);
@@ -52,9 +56,9 @@ export async function deleteAccount({env,token,uid,fetcher=fetch,mintToken=googl
   const [loans,requests]=await Promise.all([hasOpen('borrowRecords','borrowed'),hasOpen('bookRequests','pending')]);
   if(loans||requests)throw new ApiError(409,'Settle all active loans and decline pending requests before deleting this account.');
  };
- await verifyClear();
- // Obtain service credentials before locking the account; never send them to the browser.
- const serviceToken=await mintToken(account,fetcher);
+ // Independent work can overlap, but neither failure may permit locking.
+ // Credentials stay server-side and are used only after all authorization checks.
+ const [,serviceToken]=await Promise.all([verifyClear(),mintToken(account,fetcher)]);
  if(field(target,'status')!=='deleting'){
   if(!target.updateTime)throw new ApiError(409,'Account changed. Refresh and retry.');
   const lock=await jsonCall(fetcher,root+'/users/'+uid+'?updateMask.fieldPaths=status&currentDocument.updateTime='+encodeURIComponent(target.updateTime),token,'PATCH',{fields:{status:{stringValue:'deleting'}}});

@@ -4,10 +4,11 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { useToast } from '../context/ToastContext';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
-import { matchesBookSearch, subscribeToBooks } from '../services/books';
+import { matchesBookSearch } from '../services/books';
 import { getLoanPeriodDays, issueBook } from '../services/borrows';
 import {libraryError} from '../lib/firestoreErrors.js';
 import {useAuth} from '../context/AuthContext';
+import {useLibraryBooks} from '../context/BooksContext';
 import { getBorrowers } from '../services/users';
 
 export function AdminIssue() {
@@ -15,26 +16,21 @@ export function AdminIssue() {
   const {user}=useAuth();
   const uid=user?.uid;
   const [params] = useSearchParams();
-  const [books, setBooks] = useState([]);
+  const {books,loading,error:bookError,retry}=useLibraryBooks();
   const [students, setStudents] = useState([]);
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
   const [selectedStudentId, setSelectedStudentId] = useState(params.get('studentId') || '');
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [bookError,setBookError]=useState(''),[studentError,setStudentError]=useState(''),[studentsReady,setStudentsReady]=useState(false),[attempt,setAttempt]=useState(0);
+  const [studentError,setStudentError]=useState(''),[studentsReady,setStudentsReady]=useState(false),[attempt,setAttempt]=useState(0);
 
   useEffect(() => {
-    let mounted=true;setLoading(true);setStudentsReady(false);setBookError('');setStudentError('');
-    const unsub = subscribeToBooks((next) => {
-      setBooks(next);setBookError('');
-      setLoading(false);
-    },error=>{setLoading(false);setBookError(libraryError(error));});
+    let mounted=true;setStudentsReady(false);setStudentError('');
     getBorrowers(uid).then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
     getLoanPeriodDays().then(days=>{if(mounted)setLoanPeriod(days);});
-    return ()=>{mounted=false;unsub();};
+    return ()=>{mounted=false;};
   }, [attempt,uid]);
 
   const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
@@ -96,7 +92,7 @@ export function AdminIssue() {
         </div>
       </header>
 
-      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}
+      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>{if(bookError)retry();if(studentError)setAttempt(n=>n+1);}}>Retry</button></div>}
       <form className="issue-grid" onSubmit={handleIssue}>
         <section className="panel">
           <h2>Choose a book</h2>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -6,20 +6,18 @@ import { EmptyState } from '../components/EmptyState';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
-import {libraryError} from '../lib/firestoreErrors.js';
+import {useLibraryBooks} from '../context/BooksContext';
 import { useToast } from '../context/ToastContext';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
-import { deleteBook, restoreBook, matchesBookSearch, subscribeToBooks } from '../services/books';
+import { deleteBook, restoreBook, matchesBookSearch } from '../services/books';
 import { bookHasActiveBorrows } from '../services/borrows';
 
 function TableCover({book}){const {ref,url}=useBookCover(book,{lazy:true});return <span ref={ref} className="mini-cover" style={{display:'inline-grid',overflow:'hidden'}}>{url&&<img src={url} alt="" loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'cover'}}/>}</span>;}
 export function AdminBooks() {
   const toast = useToast();
-  const [books, setBooks] = useState([]);
+  const {books,loading,error:loadError,retry}=useLibraryBooks(true);
   const {options,label,activeValue}=useCategories();
-  const [loading, setLoading] = useState(true);
-  const [loadError,setLoadError]=useState(''),[attempt,setAttempt]=useState(0);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [availability, setAvailability] = useState('all');
@@ -29,24 +27,17 @@ export function AdminBooks() {
   const [shown,setShown]=useState(50);
   async function restore(id){setBusy(true);try{await restoreBook(id);toast.success('Book restored.');}catch(e){toast.error(e.message);}finally{setBusy(false);}}
 
-  useEffect(() => {
-    setLoading(true);setLoadError('');
-    return subscribeToBooks((next) => {
-      setBooks(next);setLoadError('');
-      setLoading(false);
-    },err=>{setLoading(false);setLoadError(libraryError(err));},true);
-  }, [attempt]);
-
+  const term=useDeferredValue(search);
   const filtered = useMemo(() => {
     return books.filter((book) => {
       if (Boolean(book.archived)!==showArchived) return false;
-      if (!matchesBookSearch({...book,category:label(book.category)}, search)) return false;
+      if (!matchesBookSearch({...book,category:label(book.category)}, term)) return false;
       if (category !== 'all' && activeValue(book.category) !== category) return false;
       if (availability === 'available' && Number(book.availableCopies) < 1) return false;
       if (availability === 'out' && Number(book.availableCopies) > 0) return false;
       return true;
     });
-  }, [books, search, category, availability,showArchived,label,activeValue]);
+  }, [books, term, category, availability,showArchived,label,activeValue]);
 
   async function handleDelete() {
     setBusy(true);
@@ -100,7 +91,7 @@ export function AdminBooks() {
 
       {loading ? (
         <LoadingSpinner label="Loading books…" />
-      ) : loadError ? <div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div> : filtered.length === 0 ? (
+      ) : loadError ? <div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={retry}>Retry</button></div> : filtered.length === 0 ? (
         <EmptyState
           title="No matching books"
           body="Try another filter, or add a new title."
