@@ -32,3 +32,6 @@ dist-ssr
 # Local Cloudflare runtime secrets
 .dev.vars
 .dev.vars.*
+
+# Local Wrangler build metadata
+.wrangler/

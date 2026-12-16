@@ -29,7 +29,7 @@ export async function deleteAccount({env,token,uid,fetcher=fetch,mintToken=googl
  if(!validUid(uid))throw new ApiError(400,'Invalid account ID.');
  let account;try{account=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON||'');}catch{throw new ApiError(503,'Secure deletion is not configured.');}
  const project=env.FIREBASE_ADMIN_PROJECT_ID;
- if(!project||!env.FIREBASE_WEB_API_KEY||account.project_id!==project||!account.client_email||!account.private_key)throw new ApiError(503,'Secure deletion is not configured.');
+ if(!account||typeof account!=='object'||!project||!env.FIREBASE_WEB_API_KEY||account.project_id!==project||typeof account.client_email!=='string'||!account.client_email||typeof account.private_key!=='string'||!account.private_key)throw new ApiError(503,'Secure deletion is not configured.');
  // Firebase validates the ID token. The Firestore caller-token reads/writes below additionally enforce project and role permissions.
  const lookup=await fetcher('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
  const identity=(await lookup.json().catch(()=>null))?.users?.[0];
