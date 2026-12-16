@@ -26,6 +26,8 @@ jobs:
         run: npm run build
       - name: Verify Cloudflare build output
         run: npm run test:build
+      - name: Validate Worker bundle without deployment or credentials
+        run: npx --yes wrangler@4.175.0 deploy --dry-run --outdir .wrangler/dry-run
   firestore-rules:
     name: Library Firestore rules gate
     runs-on: ubuntu-latest

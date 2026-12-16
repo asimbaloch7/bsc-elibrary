@@ -11,7 +11,14 @@ for(const asset of [...scripts,...styles].filter(s=>s.startsWith('/assets/'))){
  assert(!relative(dist,path).startsWith('..'),'Asset escaped output directory');
  assert((await stat(path)).size>0,'Empty build asset: '+asset);
 }
-assert.match(await readFile(resolve(dist,'_redirects'),'utf8'),/\/\*\s+\/index\.html\s+200/,'Cloudflare SPA routing missing');
+// Workers rejects the legacy catch-all rewrite; Pages has native SPA fallback without a root 404.
+await assert.rejects(stat(resolve(dist,'_redirects')),{code:'ENOENT'},'Conflicting Cloudflare redirect file present');
+await assert.rejects(stat(resolve(dist,'404.html')),{code:'ENOENT'},'Root 404 would disable Pages SPA fallback');
+const workerConfig=JSON.parse(await readFile(resolve('wrangler.jsonc'),'utf8'));
+assert.equal(workerConfig.assets.directory,'./dist');
+assert.equal(workerConfig.assets.not_found_handling,'single-page-application');
+assert.deepEqual(workerConfig.assets.run_worker_first,['/api','/api/*']);
+assert.equal(workerConfig.keep_vars,true,'Dashboard runtime variables must survive deployment');
 assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/X-Content-Type-Options:\s*nosniff/i,'Security header missing');
 console.log('Build smoke checks passed: entry assets, SPA routing and security headers.');
 
