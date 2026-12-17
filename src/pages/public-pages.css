@@ -1,0 +1,37 @@
+.public-header { background: var(--paper); border-bottom: 1px solid var(--line); }
+.public-header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: min(1080px, calc(100% - 32px)); margin: auto; padding: 14px 0; }
+.public-header .brand img { width: 44px; height: 44px; object-fit: contain; }
+.public-main { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: clamp(24px, 5vw, 56px) 0; flex: 1; display: grid; align-content: start; gap: 20px; }
+.public-hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: start; gap: clamp(20px, 4vw, 42px); padding: clamp(24px, 5vw, 52px); border-color: var(--line); background: var(--paper); }
+.public-hero img { border-radius: 50%; border: 1px solid var(--line); }
+.public-kicker { color: var(--walnut); font-weight: 650; font-size: .86rem; }
+.public-hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin: 0 0 14px; }
+.public-hero .lead { max-width: 64ch; }
+.public-hero p { max-width: 70ch; }
+.public-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.public-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.public-features svg { color: var(--walnut); margin-bottom: 12px; }
+.public-features h2 { margin: 4px 0 8px; }
+.public-features p, .public-notice p { margin-bottom: 0; }
+.public-notice .policy-links { justify-content: flex-start; margin-top: 12px; }
+.policy-main { width: min(860px, calc(100% - 32px)); gap: 14px; }
+.policy-back { font-weight: 600; width: fit-content; }
+.policy-document { padding: clamp(22px, 5vw, 52px); }
+.policy-document header { padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.policy-document header h1 { font-size: clamp(2rem, 5vw, 3rem); }
+.policy-document section { margin-top: 28px; }
+.policy-document section h2 { font-size: 1.2rem; margin-bottom: 10px; }
+.policy-document p, .policy-document li { font-size: 1rem; line-height: 1.75; }
+.policy-document ul { padding-left: 22px; }
+.policy-document li + li { margin-top: 6px; }
+.policy-document a { text-decoration: underline; text-underline-offset: 2px; }
+.policy-callout { background: var(--peach); border: 1px solid var(--line); border-left: 4px solid var(--walnut); padding: 18px; border-radius: 10px; margin: 16px 0; }
+.policy-callout h3 { color: var(--walnut); font-size: 1.08rem; margin-bottom: 6px; }
+.policy-callout p { margin: 0; }
+@media (max-width: 640px) {
+  .public-header .brand { gap: 8px; }
+  .public-hero { grid-template-columns: 1fr; }
+  .public-hero img { width: 76px; height: 76px; }
+  .public-features { grid-template-columns: 1fr; }
+  .public-actions > a { flex: 1 1 150px; }
+}

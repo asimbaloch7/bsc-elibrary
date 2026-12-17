@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
+import { PolicyLinks } from '../components/PolicyLinks';
 import logo from '../assets/logo-256.webp';
 
 export function Login() {
@@ -36,7 +37,7 @@ export function Login() {
         <p className="tagline">Student E-Library</p>
         <p className="muted">
           Borrow a book, keep track of the due date, and bring it back for the next student.
-          No payments. No fines. Just the library.
+          Borrow responsibly and return books by your due date.
         </p>
       </section>
 
@@ -77,6 +78,7 @@ export function Login() {
         <p className="auth-switch">
           New student? <Link to="/register">Create an account</Link>
         </p>
+        <PolicyLinks />
       </form>
     </div>
   );
