@@ -7,6 +7,9 @@ import { Layout } from './components/Layout';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+const PublicHome=lazy(()=>import('./pages/PublicPages').then(m=>({default:m.PublicHome})));
+const PrivacyPolicy=lazy(()=>import('./pages/PublicPages').then(m=>({default:m.PrivacyPolicy})));
+const TermsOfService=lazy(()=>import('./pages/PublicPages').then(m=>({default:m.TermsOfService})));
 const AdminRequests=lazy(()=>import('./pages/AdminRequests').then(m=>({default:m.AdminRequests})));
 const AdminActivity=lazy(()=>import('./pages/AdminActivity').then(m=>({default:m.AdminActivity})));
 const AdminBookForm=lazy(()=>import('./pages/AdminBookForm').then(m=>({default:m.AdminBookForm})));
@@ -23,93 +26,102 @@ const Categories=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:
 const Reports=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Reports})));
 const Profile=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Profile})));
 
+// Keep route definitions independent of the browser history provider for regression tests.
+export function LibraryRoutes() {
+  return (
+  <Suspense fallback={<LoadingScreen label="Opening page…"/>}><Routes>
+    <Route
+      path="/login"
+      element={
+        <PublicOnlyRoute>
+          <Login />
+        </PublicOnlyRoute>
+      }
+    />
+    <Route
+      path="/register"
+      element={
+        <PublicOnlyRoute>
+          <Register />
+        </PublicOnlyRoute>
+      }
+    />
+    <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+    <Route path="/terms-of-service" element={<TermsOfService />} />
+    <Route path="/pending-approval" element={<PendingApproval/>}/>
+    <Route
+      element={
+        <ProtectedRoute guestHome={<PublicHome />}>
+          <Layout />
+        </ProtectedRoute>
+      }
+    >
+      <Route path="/" element={<Catalog />} />
+      <Route path="/profile" element={<Profile/>}/>
+      <Route path="/admin/requests" element={<ProtectedRoute role="admin"><AdminRequests/></ProtectedRoute>}/>
+      <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><Dashboard/></ProtectedRoute>}/>
+      <Route path="/admin/members" element={<ProtectedRoute role="admin"><Members/></ProtectedRoute>}/>
+      <Route path="/admin/categories" element={<ProtectedRoute role="admin"><Categories/></ProtectedRoute>}/>
+      <Route path="/admin/reports" element={<ProtectedRoute role="admin"><Reports/></ProtectedRoute>}/>
+      <Route path="/books/:bookId" element={<BookDetails />} />
+      <Route
+        path="/my-books"
+        element={
+          <StudentBooks />
+        }
+      />
+      <Route
+        path="/admin/books"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminBooks />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/books/new"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminBookForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/books/:bookId/edit"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminBookForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/issue"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminIssue />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/activity"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminActivity />
+          </ProtectedRoute>
+        }
+      />
+    </Route>
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes></Suspense>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <Suspense fallback={<LoadingScreen label="Opening page…"/>}><Routes>
-            <Route
-              path="/login"
-              element={
-                <PublicOnlyRoute>
-                  <Login />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route
-              path="/register"
-              element={
-                <PublicOnlyRoute>
-                  <Register />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route path="/pending-approval" element={<PendingApproval/>}/>
-            <Route
-              element={
-                <ProtectedRoute>
-                  <Layout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<Catalog />} />
-              <Route path="/profile" element={<Profile/>}/>
-              <Route path="/admin/requests" element={<ProtectedRoute role="admin"><AdminRequests/></ProtectedRoute>}/>
-              <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><Dashboard/></ProtectedRoute>}/>
-              <Route path="/admin/members" element={<ProtectedRoute role="admin"><Members/></ProtectedRoute>}/>
-              <Route path="/admin/categories" element={<ProtectedRoute role="admin"><Categories/></ProtectedRoute>}/>
-              <Route path="/admin/reports" element={<ProtectedRoute role="admin"><Reports/></ProtectedRoute>}/>
-              <Route path="/books/:bookId" element={<BookDetails />} />
-              <Route
-                path="/my-books"
-                element={
-                  <StudentBooks />
-                }
-              />
-              <Route
-                path="/admin/books"
-                element={
-                  <ProtectedRoute role="admin">
-                    <AdminBooks />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/books/new"
-                element={
-                  <ProtectedRoute role="admin">
-                    <AdminBookForm />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/books/:bookId/edit"
-                element={
-                  <ProtectedRoute role="admin">
-                    <AdminBookForm />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/issue"
-                element={
-                  <ProtectedRoute role="admin">
-                    <AdminIssue />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/activity"
-                element={
-                  <ProtectedRoute role="admin">
-                    <AdminActivity />
-                  </ProtectedRoute>
-                }
-              />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes></Suspense>
+          <LibraryRoutes />
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

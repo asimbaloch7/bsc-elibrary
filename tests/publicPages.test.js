@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement as h } from 'react';
+import { renderToReadableStream } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { createServer } from 'vite';
+
+// Render the actual route tree without live credentials or database traffic.
+// CI may be run with production build variables; never use those for tests.
+test('public policy routes and homepage are accessible without exposing private routes', async () => {
+  const keys = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_AUTH_DOMAIN'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  for (const key of keys) process.env[key] = '';
+  let server;
+  try {
+    server = await createServer({ mode: 'test', server: { middlewareMode: true, ws: false }, appType: 'custom' });
+    const { LibraryRoutes } = await server.ssrLoadModule('/src/App.jsx');
+    const { AuthProvider } = await server.ssrLoadModule('/src/context/AuthContext.jsx');
+    const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
+    async function render(path) {
+      const tree = h(MemoryRouter, { initialEntries: [path] }, h(AuthProvider, null, h(ToastProvider, null, h(LibraryRoutes))));
+      const stream = await renderToReadableStream(tree);
+      await stream.allReady;
+      return new Response(stream).text();
+    }
+    const home = await render('/');
+    assert.match(home, /Read, learn and share/);
+    assert.match(home, /href="\/privacy-policy"/);
+    assert.match(home, /href="\/terms-of-service"/);
+    assert.match(home, /href="\/register"/);
+    assert.match(home, /Education Secretary/);
+    assert.doesNotMatch(home, /Search books|My books|Admin dashboard/i);
+    const privacy = await render('/privacy-policy');
+    assert.match(privacy, /<h1>Privacy Policy<\/h1>/);
+    assert.match(privacy, /Google Sign-In and passwords/);
+    assert.match(privacy, /Retention and account deletion/);
+    assert.match(privacy, /Education Secretary/);
+    const terms = await render('/terms-of-service');
+    assert.match(terms, /<h1>Terms of Service<\/h1>/);
+    assert.match(terms, /Maximum reading period: two months/);
+    assert.match(terms, /must pay the full price of that book/);
+    assert.match(terms, /href="\/privacy-policy"/);
+    for (const path of ['/login', '/register']) {
+      const page = await render(path);
+      assert.match(page, /href="\/privacy-policy"/);
+      assert.match(page, /href="\/terms-of-service"/);
+    }
+    for (const path of ['/books/some-book', '/my-books', '/admin/members', '/admin/reports']) {
+      const page = await render(path);
+      // Navigate renders nothing during SSR; a signed-out browser is redirected to login.
+      assert.equal(page.replace(/<!--.*?-->/gs, '').trim(), '<div class="toast-stack" aria-live="polite"></div>', `Private route must not render for guests: ${path}`);
+    }
+  } finally {
+    if (server) await server.close();
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+});

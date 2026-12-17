@@ -4,6 +4,7 @@ import {Clock,ShieldCheck,Mail} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 import {membershipGate,PENDING_MESSAGE} from '../lib/membership.js';
 import {LoadingScreen} from './LoadingSpinner';
+import { PolicyLinks } from './PolicyLinks';
 import logo from '../assets/logo-256.webp';
 export function PendingApproval(){
  const {user,profile,verified,loading,retryProfile,refreshVerification,resend,logout}=useAuth();
@@ -23,5 +24,6 @@ export function PendingApproval(){
  <p className="muted">You can close this page and return later. If you stay online, access updates automatically when approved.</p>
  {error&&<p role="alert" className="banner banner-error">{error}</p>}{message&&<p role="status" className="banner banner-success">{message}</p>}
  <div className="action-row"><button className="btn btn-primary" disabled={busy} onClick={()=>act(retryProfile)}>Check approval status</button><button className="btn btn-ghost" disabled={busy} onClick={()=>act(logout)}>Sign out</button></div>
+ <PolicyLinks />
  </section></main>;
 }

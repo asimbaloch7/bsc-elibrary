@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
+import { PolicyLinks } from '../components/PolicyLinks';
 import logo from '../assets/logo-256.webp';
 
 export function Register() {
@@ -71,6 +72,7 @@ export function Register() {
         <p className="auth-switch">
           Already registered? <Link to="/login">Sign in</Link>
         </p>
+        <PolicyLinks />
       </form>
     </div>
   );
