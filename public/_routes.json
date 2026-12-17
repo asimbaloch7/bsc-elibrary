@@ -1,7 +1,8 @@
 {
   "version": 1,
   "include": [
-    "/api/admin/delete-account"
+    "/api/admin/delete-account",
+    "/api/admin/reset-records"
   ],
   "exclude": []
 }

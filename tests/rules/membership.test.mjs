@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
@@ -69,3 +70,55 @@ test('secretary can approve but cannot promote a student; admin can approve too'
 
 test('timed suspension enforced by server time; secretary cannot suspend staff',async()=>{const db=user('sec'),suspend=(target,days)=>updateDoc(doc(db,'users',target),{suspendedUntil:days===null?null:Timestamp.fromMillis(Date.now()+days*86400000-5000),suspensionBy:'sec',suspensionAt:serverTimestamp()});await assertFails(suspend('admin',7));await assertFails(suspend('active',366));await assertSucceeds(suspend('active',7));await assertFails(getDoc(doc(user('active'),'books','b')));await assertSucceeds(getDoc(doc(user('active'),'users','active')));await assertFails(updateDoc(doc(user('active'),'users','active'),{suspendedUntil:null}));await assertSucceeds(suspend('active',null));await assertSucceeds(getDoc(doc(user('active'),'books','b')));await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'users','active'),{suspendedUntil:Timestamp.fromMillis(Date.now()-1000)}));await assertSucceeds(getDoc(doc(user('active'),'books','b')));});
 test('only admin may lock non-admin profiles for server deletion; lock is irreversible by clients',async()=>{await assertFails(updateDoc(doc(user('sec'),'users','active'),{status:'deleting'}));await assertFails(updateDoc(doc(user('admin'),'users','admin'),{status:'deleting'}));await assertSucceeds(updateDoc(doc(user('admin'),'users','active'),{status:'deleting'}));await assertFails(getDoc(doc(user('active'),'books','b')));await assertFails(updateDoc(doc(user('admin'),'users','active'),{status:'active'}));await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'deletedAccounts','removed'),{deleted:true}));await assertFails(setDoc(doc(user('removed'),'users','removed'),signup('removed')));});
+
+test('record reset settings are readable by approved members but only server credentials may update them',async()=>{
+ const setting=db=>doc(db,'settings','recordHistory');
+ await env.withSecurityRulesDisabled(async ctx=>setDoc(setting(ctx.firestore()),{readingResetAt:serverTimestamp()}));
+ for(const id of ['admin','sec','legacy']){
+  await assertSucceeds(getDoc(setting(user(id))));
+  await assertFails(setDoc(setting(user(id)),{readingResetAt:serverTimestamp()}));
+ }
+ await assertFails(getDoc(setting(env.unauthenticatedContext().firestore())));
+});
+
+test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',async()=>{
+ const {resetRecords}=await import('../../functions/lib/recordReset.js');
+ await env.clearFirestore();
+ const project='demo-bsc-membership';
+ const host=process.env.FIRESTORE_EMULATOR_HOST;
+ const envBindings={FIREBASE_ADMIN_PROJECT_ID:project,FIREBASE_WEB_API_KEY:'emulator',FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:project,client_email:'emulator@example.test',private_key:'emulator'})};
+ const fetcher=async(url,init)=>{
+  if(url.includes('identitytoolkit.googleapis.com'))return Response.json({users:[{localId:'admin',emailVerified:true}]});
+  // The emulator's privileged owner credential is intentionally confined to
+  // this demo test; production still uses verified ID and OAuth tokens.
+  return fetch(url.replace('https://firestore.googleapis.com','http://'+host),{...init,headers:{...init.headers,Authorization:'Bearer owner'}});
+ };
+ const args={env:envBindings,token:'emulator',fetcher,mintToken:async()=>'owner',body:{scope:'all',confirmation:'RESET'}};
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await Promise.all([
+   setDoc(doc(db,'users','admin'),profile('admin','admin','active')),
+   setDoc(doc(db,'users','s'),profile('s','student','active')),
+   setDoc(doc(db,'books','b'),{title:'Book',author:'Author',category:'History',totalCopies:2,availableCopies:1}),
+   setDoc(doc(db,'borrowRecords','old'),{studentId:'s',bookId:'b',status:'returned',returnDate:Timestamp.fromMillis(1000)}),
+   setDoc(doc(db,'borrowRecords','open'),{studentId:'s',bookId:'b',status:'borrowed'}),
+   setDoc(doc(db,'bookRequests','s_b'),{studentId:'s',bookId:'b',status:'issued'}),
+   setDoc(doc(db,'loanLocks','s_b'),{studentId:'s',bookId:'b',recordId:'open'})
+  ]);
+  await assert.rejects(resetRecords(args),{status:409});
+  const original=await getDocs(collection(db,'borrowRecords'));if(original.size!==2)throw Error('blocked reset deleted records');
+  await resetRecords({...args,body:{scope:'reading',confirmation:'RESET'}});
+  const setting=doc(db,'settings','recordHistory');
+  const reading=await getDoc(setting);if(!reading.data()?.readingResetAt)throw Error('reading reset time missing');
+  if((await getDocs(collection(db,'borrowRecords'))).size!==2)throw Error('reading reset deleted loans');
+  // Resolve the outstanding test loan and keep stock consistent, then reset.
+  await updateDoc(doc(db,'borrowRecords','open'),{status:'returned',returnDate:serverTimestamp()});
+  await updateDoc(doc(db,'books','b'),{availableCopies:2});
+  const result=await resetRecords(args);
+  if(result.loans!==2||result.requests!==1||result.locks!==1)throw Error('incorrect reset counts');
+  for(const collectionName of ['borrowRecords','bookRequests','loanLocks'])if(!(await getDocs(collection(db,collectionName))).empty)throw Error('reset was incomplete');
+  const book=await getDoc(doc(db,'books','b'));if(book.data()?.totalCopies!==2||book.data()?.availableCopies!==2)throw Error('reset changed inventory');
+  if(!(await getDoc(doc(db,'users','s'))).exists())throw Error('reset deleted member');
+  if(!(await getDoc(setting)).data()?.allResetAt)throw Error('full reset timestamp missing');
+ });
+});
