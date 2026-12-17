@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import {RequestList} from '../components/BookRequests';
 import {libraryError} from '../lib/firestoreErrors.js';
+import {watchReadingReset} from '../services/recordReset.js';
 import { readingProgress } from '../lib/libraryLogic.js';
 import { setReadingProgress, countStudentReadings } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
@@ -20,8 +21,10 @@ export function StudentBooks() {
   const [busy,setBusy]=useState('');
   const [readCount,setReadCount]=useState(null);
   const [countError,setCountError]=useState('');
+  const [resetAt,setResetAt]=useState(undefined),[resetError,setResetError]=useState('');
+  useEffect(()=>{if(!user?.uid)return;setResetAt(undefined);setResetError('');return watchReadingReset(value=>{setResetAt(value);setResetError('');},e=>setResetError(libraryError(e)));},[user?.uid,attempt]);
   async function progress(record,percent){setBusy(record.id);setError('');try{await setReadingProgress(record,percent);}catch(e){setError(libraryError(e));}finally{setBusy('');}}
-  const control=record=>record.status!=='borrowed'?<span>{readingProgress(record)}%</span>:<label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={!!busy} value={record.readingPercent||0} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,record.readingPercent||0])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
+  const control=record=>resetAt===undefined||resetError?<span>—</span>:record.status!=='borrowed'?<span>{readingProgress(record,resetAt)}%</span>:<label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={!!busy} value={readingProgress(record,resetAt)} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,readingProgress(record,resetAt)])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
 
   useEffect(() => {
     if (!user) return undefined;
@@ -42,7 +45,7 @@ export function StudentBooks() {
     };
   }, [records,closed]);
 
-  useEffect(()=>{if(!user?.uid||!historyReady)return;let active=true;setReadCount(null);countStudentReadings(user.uid).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,closed,attempt]);
+  useEffect(()=>{if(!user?.uid||!historyReady||resetAt===undefined)return;let active=true;setReadCount(null);countStudentReadings(user.uid,resetAt).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,closed,attempt,resetAt]);
 
   return (
     <div className="page">
@@ -55,8 +58,8 @@ export function StudentBooks() {
       </header>
 
       {error&&<p className="banner banner-error">{error}</p>}
-      {(activeError||historyError||countError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError}</p><button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry loading records</button></div>}
-      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError||loading?'—':current.length}</h2></section><section className="panel"><p>Books read · all time</p><h2>{countError?'—':readCount??'—'}</h2><small>Counted automatically when a book is returned.</small></section></div>
+      {(activeError||historyError||countError||resetError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError||resetError}</p><button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry loading records</button></div>}
+      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError||loading?'—':current.length}</h2></section><section className="panel"><p>Books read · current record period</p><h2>{countError||resetError?'—':readCount??'—'}</h2><small>{resetAt?'Since '+formatDate(resetAt):'Counted automatically when a book is returned.'}</small></section></div>
       <section className="panel">
         <h2>Currently borrowed</h2>
         {activeError?<p>Active loans could not be loaded.</p>:loading?<p role="status">Loading active loans…</p>:current.length === 0 ? (

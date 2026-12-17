@@ -17,3 +17,10 @@ html{font-size:16px;scroll-padding-top:84px}body{background:var(--cream);font-fa
 .approval-screen{min-height:100dvh;display:grid;place-items:center;padding:24px 16px}.approval-card{width:min(100%,520px);display:grid;gap:15px;padding:clamp(20px,5vw,36px);overflow-wrap:anywhere}.approval-card h1,.approval-card p{margin:0}.approval-logo{width:64px;height:64px;object-fit:contain}.approval-icon{width:58px;height:58px;display:grid;place-items:center;background:#fff2d8;color:#78520e;border-radius:16px}.approval-step{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:10px}.approval-step svg{flex:none;color:var(--walnut)}.approval-step small,.approval-step strong{display:block}.approval-step small{color:var(--muted);font-size:.82rem}.approval-card .action-row{flex-wrap:wrap}.approval-card .action-row .btn{flex:1}@media(max-width:640px){.approval-card .action-row{flex-direction:column;align-items:stretch}}
 
 .member-actions{display:grid;gap:6px;margin-top:9px}.member-actions .action-row{align-items:flex-end;flex-wrap:wrap}.member-actions label{display:grid;gap:3px;font-size:.75rem}.member-actions input{width:76px;min-height:36px}.member-actions small{display:block;color:var(--muted)}.member-actions .btn-danger{justify-self:start}
+
+/* Native confirmation dialog keeps accidental clicks and background actions separate. */
+.record-reset-dialog{width:min(92vw,520px);max-height:90vh;overflow:auto;border:1px solid var(--border,#dbe3de);margin:auto;padding:24px}
+.record-reset-dialog::backdrop{background:rgba(14,30,25,.55)}
+.record-reset-dialog form{display:grid;gap:14px}
+.record-reset-dialog form p{margin:0}
+.record-reset-dialog .modal-actions{flex-wrap:wrap}

@@ -1,6 +1,6 @@
 import {createServiceTokenProvider} from './serviceToken.js';
 export class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
-const validUid=uid=>typeof uid==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(uid);
+export const validUid=uid=>typeof uid==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(uid);
 const encoder=new TextEncoder();
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 const encode=obj=>b64(encoder.encode(JSON.stringify(obj)));
@@ -14,7 +14,7 @@ async function googleToken(account,fetcher){
  return {token:data.access_token,expiresIn:data.expires_in};
 }
 const serviceCredentials=createServiceTokenProvider(googleToken);
-const googleAccessToken=(account,fetcher)=>serviceCredentials.get(account,fetcher);
+export const googleAccessToken=(account,fetcher)=>serviceCredentials.get(account,fetcher);
 
 // The unsigned payload is a routing hint ONLY. Every speculative operation
 // uses the caller token and is enforced by Firebase rules. Never authorize
@@ -34,10 +34,10 @@ function callerHint(token,project){
 // before the authenticated identity is known. Re-throw only once needed.
 const settle=promise=>promise.then(value=>({value}),error=>({error}));
 async function unwrap(promise){const result=await promise;if('error' in result)throw result.error;return result.value;}
-const field=(doc,key)=>doc?.fields?.[key]?.stringValue;
-const active=doc=>(field(doc,'status')??'active')==='active'&&(!doc.fields?.suspendedUntil||doc.fields.suspendedUntil.nullValue!==undefined||Date.parse(doc.fields.suspendedUntil.timestampValue)<=Date.now());
+export const field=(doc,key)=>doc?.fields?.[key]?.stringValue;
+export const active=doc=>(field(doc,'status')??'active')==='active'&&(!doc.fields?.suspendedUntil||doc.fields.suspendedUntil.nullValue!==undefined||Date.parse(doc.fields.suspendedUntil.timestampValue)<=Date.now());
 const bearer=token=>({'Authorization':'Bearer '+token,'Content-Type':'application/json'});
-async function jsonCall(fetcher,url,token,method='GET',body){
+export async function jsonCall(fetcher,url,token,method='GET',body){
  const response=await fetcher(url,{method,headers:bearer(token),...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>null);return {ok:response.ok,status:response.status,data};
 }
