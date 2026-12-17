@@ -35,13 +35,15 @@ export async function resetRecords({env,token,body,fetcher=fetch,mintToken=googl
  const call=(url,method='POST',data)=>jsonCall(fetcher,url,credential,method,data);
  // Check the current actor inside the same serializable transaction used by
  // the reset. A concurrent role change, request or loan cannot be ignored.
- const begun=await call(root+':beginTransaction','POST',{options:{readWrite:{}}});
- const transaction=begun.data?.transaction;
+ const actorName=prefix+'users/'+uid;
+ const begun=await call(root+':batchGet','POST',{documents:[actorName],newTransaction:{readWrite:{}}});
+ const rows=Array.isArray(begun.data)?begun.data:[begun.data];
+ const transaction=rows.find(row=>row?.transaction)?.transaction;
  if(!begun.ok||!transaction)throw new ApiError(503,'Could not start a secure reset. Retry later.');
  let committed=false;
  try{
-  const actor=await call(root+'/users/'+uid+'?transaction='+encodeURIComponent(transaction),'GET');
-  assertAdmin(actor);
+  const actor=rows.find(row=>row?.found?.name===actorName)?.found;
+  assertAdmin({ok:Boolean(actor),data:actor});
   const writes=[];
   const counts={loans:0,requests:0,locks:0};
   if(body.scope==='all'){
@@ -50,7 +52,11 @@ export async function resetRecords({env,token,body,fetcher=fetch,mintToken=googl
     if(!result.ok||!Array.isArray(result.data)||result.data.some(row=>row.error))throw new ApiError(503,'Could not verify circulation records. No records were reset.');
     return result.data.flatMap(row=>row.document?[row.document]:[]);
    }
-   const [loans,requests,locks]=await Promise.all(['borrowRecords','bookRequests','loanLocks'].map(scan));
+   // Read serially in the transaction; this also keeps emulator lock
+   // acquisition deterministic. This is a rare administrator-only operation.
+   const loans=await scan('borrowRecords');
+   const requests=await scan('bookRequests');
+   const locks=await scan('loanLocks');
    if(loans.length+requests.length+locks.length>MAX_RECORDS)
     throw new ApiError(409,'Too many records for a safe, single reset. Contact your administrator for an archived reset; nothing was deleted.');
    if(loans.some(r=>!closedLoan.has(field(r,'status')))||requests.some(r=>!closedRequest.has(field(r,'status'))))

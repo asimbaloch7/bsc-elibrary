@@ -19,11 +19,13 @@ function fixture({role='admin',status='active',suspendedUntil,identity={},transa
   calls.push({url,body,auth});
   if(url.includes('accounts:lookup'))return response({users:[{localId:'admin',emailVerified:true,...identity}]});
   if(url.includes('/users/admin')){
-   const currentRole=url.includes('?transaction=')?transactionRole:role;
-   return response({fields:{role:field(currentRole),status:field(status),...(suspendedUntil?{suspendedUntil:{timestampValue:suspendedUntil}}:{})}});
+   return response({fields:{role:field(role),status:field(status),...(suspendedUntil?{suspendedUntil:{timestampValue:suspendedUntil}}:{})}});
   }
   assert.equal(auth,'Bearer service-token');
-  if(url.endsWith(':beginTransaction'))return response({transaction:'tx'});
+  if(url.endsWith(':batchGet')){
+   assert.deepEqual(body,{documents:[prefix+'users/admin'],newTransaction:{readWrite:{}}});
+   return response([{transaction:'tx'},{found:{name:prefix+'users/admin',fields:{role:field(transactionRole),status:field(status)}}}]);
+  }
   if(url.endsWith(':runQuery')){
    assert.equal(body.transaction,'tx');
    const collection=body.structuredQuery.from[0].collectionId;

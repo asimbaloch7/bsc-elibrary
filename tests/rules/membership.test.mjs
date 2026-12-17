@@ -81,7 +81,7 @@ test('record reset settings are readable by approved members but only server cre
  await assertFails(getDoc(setting(env.unauthenticatedContext().firestore())));
 });
 
-test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',async()=>{
+test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
  const {resetRecords}=await import('../../functions/lib/recordReset.js');
  await env.clearFirestore();
  const project='demo-bsc-membership';
@@ -91,7 +91,7 @@ test('secure reset commits atomically in an isolated Firestore emulator and pres
   if(url.includes('identitytoolkit.googleapis.com'))return Response.json({users:[{localId:'admin',emailVerified:true}]});
   // The emulator's privileged owner credential is intentionally confined to
   // this demo test; production still uses verified ID and OAuth tokens.
-  return fetch(url.replace('https://firestore.googleapis.com','http://'+host),{...init,headers:{...init.headers,Authorization:'Bearer owner'}});
+  return fetch(url.replace('https://firestore.googleapis.com','http://'+host),{...init,headers:{...init.headers,Authorization:'Bearer owner'},signal:AbortSignal.timeout(15000)});
  };
  const args={env:envBindings,token:'emulator',fetcher,mintToken:async()=>'owner',body:{scope:'all',confirmation:'RESET'}};
  await env.withSecurityRulesDisabled(async ctx=>{
