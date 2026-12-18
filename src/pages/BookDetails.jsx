@@ -117,7 +117,7 @@ export function BookDetails() {
           </div>
           <p className="description">{book.description || 'No description yet.'}</p>
 
-          {isStudent&&<RequestBookButton key={book.id} book={book}/>}
+          {isStudent&&<RequestBookButton key={user.uid+":"+book.id} book={book}/>}
           {isAdmin && (
             <div className="action-row">
               <Link to={`/admin/issue?bookId=${book.id}`} className="btn btn-primary">
