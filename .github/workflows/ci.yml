@@ -8,7 +8,7 @@ permissions:
 jobs:
   quality:
     name: Library quality gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +28,9 @@ jobs:
         run: npm run test:build
       - name: Install isolated browser test tooling (CI only)
         run: |
-          npm install --no-save --package-lock=false playwright@1.51.1
-          npx --no-install playwright install --with-deps chromium
+          npm install --prefix "$RUNNER_TEMP/bsc-browser-tools" --no-save playwright@1.62.0
+          ln -s "$RUNNER_TEMP/bsc-browser-tools/node_modules/playwright" node_modules/playwright
+          node "$RUNNER_TEMP/bsc-browser-tools/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Verify mobile and desktop layout in Chromium
         run: node tests/browser/mobile-viewport.mjs
       - name: Validate Worker bundle without deployment or credentials
