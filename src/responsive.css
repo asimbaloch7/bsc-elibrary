@@ -1,0 +1,130 @@
+/* Grid tracks must shrink to their container, not to their widest table or
+   unbroken title. Wide admin tables keep their own scrolling region. */
+.page,
+.page-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+.page > *,
+.page-shell > *,
+.panel,
+.library-stats > *,
+.record-list,
+.request-list,
+.request-row,
+.table-wrap {
+  min-width: 0;
+}
+.table-wrap {
+  width: 100%;
+  max-width: 100%;
+}
+.page-header > *,
+.record-card > *,
+.request-row > *,
+.section-heading > * {
+  min-width: 0;
+}
+.page h1,
+.page h2,
+.page h3,
+.page a,
+.page dd,
+.page small {
+  overflow-wrap: anywhere;
+}
+.page .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.page input,
+.page select,
+.page textarea {
+  max-width: 100%;
+}
+
+.student-books-page .student-books-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.student-books-page .student-loan-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 180px) auto;
+  align-items: center;
+  gap: 14px;
+}
+.student-books-page .student-loan-details,
+.student-books-page .student-book-progress {
+  min-width: 0;
+}
+.student-books-page .student-book-progress select {
+  width: 100%;
+  min-height: 44px;
+}
+.student-loan-card > .badge {
+  justify-self: start;
+}
+.student-history-list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.student-history-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.student-history-title {
+  font-weight: 650;
+  min-width: 0;
+}
+.student-history-fields {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 12px;
+  margin: 0;
+  min-width: 0;
+}
+.student-history-fields > div { min-width: 0; }
+.student-history-fields dt { font-size: .75rem; color: var(--muted); overflow-wrap: anywhere; }
+.student-history-fields dd { margin: 3px 0 0; font-size: .875rem; }
+.student-books-page .request-info { overflow-wrap: anywhere; }
+.student-books-page .request-row > .action-row { flex-shrink: 0; }
+.student-books-page .request-row > .action-row:empty { display: none; }
+
+@media (max-width: 800px) {
+  .student-history-card { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .student-books-page .student-loan-card {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .student-books-page .student-book-progress {
+    width: 100%;
+    min-width: 0;
+  }
+  .student-history-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .student-books-page .request-row > .action-row { width: 100%; }
+  .student-books-page .request-row .btn { min-height: 44px; }
+  .modern-nav .brand { min-width: 0; flex-shrink: 1; white-space: normal; }
+  .modern-nav .brand > span { min-width: 0; overflow-wrap: anywhere; }
+  .modern-nav .brand img { flex: none; }
+  .modern-nav .mobile-nav-actions { flex-shrink: 0; }
+  .section-heading { flex-wrap: wrap; }
+  .category-row { flex-wrap: wrap; }
+  .category-row .action-row { flex: 0 1 auto; flex-wrap: wrap; }
+}
+@media (max-width: 380px) {
+  .student-books-page .student-books-stats { grid-template-columns: minmax(0, 1fr); }
+  .student-books-page .panel { padding: 12px; }
+}

@@ -1,5 +1,6 @@
 import { getDocFromServer, doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
+import { readingResetListener } from '../lib/readingResetListener.js';
 
 const settingsRef=()=>doc(db,'settings','recordHistory');
 
@@ -10,9 +11,7 @@ export async function getReadingResetAt(){
 
 // Subscribe only on pages displaying reading history; catalog startup stays untouched.
 export function watchReadingReset(next,error){
- return onSnapshot(settingsRef(),{includeMetadataChanges:true},snapshot=>{
-  if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)next(snapshot.data()?.readingResetAt??null);
- },error);
+ return onSnapshot(settingsRef(),{includeMetadataChanges:true},readingResetListener(next),error);
 }
 
 export async function resetLibraryRecords(user,scope,confirmation){
