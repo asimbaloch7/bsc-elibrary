@@ -25,6 +25,8 @@ test('public policy routes and homepage are accessible without exposing private 
     }
     const home = await render('/');
     assert.match(home, /Read, learn and share/);
+    assert.match(home, /<strong>BSC Peshawar<\/strong>/);
+    assert.doesNotMatch(home, /BSC E-Library/);
     assert.match(home, /href="\/privacy-policy"/);
     assert.match(home, /href="\/terms-of-service"/);
     assert.match(home, /href="\/register"/);
@@ -32,16 +34,21 @@ test('public policy routes and homepage are accessible without exposing private 
     assert.doesNotMatch(home, /Search books|My books|Admin dashboard/i);
     const privacy = await render('/privacy-policy');
     assert.match(privacy, /<h1>Privacy Policy<\/h1>/);
+    assert.match(privacy, /<strong>BSC Peshawar<\/strong>/);
+    assert.doesNotMatch(privacy, /BSC E-Library/);
     assert.match(privacy, /Google Sign-In and passwords/);
     assert.match(privacy, /Retention and account deletion/);
     assert.match(privacy, /Education Secretary/);
     const terms = await render('/terms-of-service');
     assert.match(terms, /<h1>Terms of Service<\/h1>/);
+    assert.match(terms, /<strong>BSC Peshawar<\/strong>/);
+    assert.doesNotMatch(terms, /BSC E-Library/);
     assert.match(terms, /Maximum reading period: two months/);
     assert.match(terms, /must pay the full price of that book/);
     assert.match(terms, /href="\/privacy-policy"/);
     for (const path of ['/login', '/register']) {
       const page = await render(path);
+      if (path === '/login') assert.match(page, /<h1>BSC Peshawar<\/h1>/);
       assert.match(page, /href="\/privacy-policy"/);
       assert.match(page, /href="\/terms-of-service"/);
       const googleButton = page.match(/<button[^>]*class="btn btn-ghost google-auth"[^>]*>[\s\S]*?<\/button>/)?.[0];

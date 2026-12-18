@@ -3,6 +3,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {resolve,relative} from 'node:path';
 const dist=resolve('dist');
 const index=await readFile(resolve(dist,'index.html'),'utf8');
+assert.match(index, /<title>BSC Peshawar · Student E-Library<\/title>/, 'Production browser title must use the current brand');
 const scripts=[...index.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(m=>m[1]);
 const styles=[...index.matchAll(/<link\b[^>]*\bhref=["']([^"']+\.css)["']/g)].map(m=>m[1]);
 assert(scripts.some(s=>s.startsWith('/assets/')),'Production HTML must load a built JS entry.');

@@ -34,7 +34,7 @@ export function Login() {
     <div className="auth-screen">
       <section className="auth-hero">
         <img src={logo} alt="Baloch Students Council Peshawar" className="auth-logo" />
-        <h1>BSC-Peshawar</h1>
+        <h1>BSC Peshawar</h1>
         <p className="tagline">Student E-Library</p>
         <p className="muted">
           Borrow a book, keep track of the due date, and bring it back for the next student.

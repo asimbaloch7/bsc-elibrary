@@ -11,7 +11,7 @@ function PublicHeader() {
       <div className="public-header-inner">
         <Link to="/" className="brand">
           <img src={logo} alt="" width="44" height="44" />
-          <span><strong>BSC E-Library</strong><small>Peshawar</small></span>
+          <span><strong>BSC Peshawar</strong><small>Student library</small></span>
         </Link>
         <Link className="btn btn-ghost" to="/login">Sign in</Link>
       </div>
@@ -29,7 +29,7 @@ export function PublicHome() {
           <div>
             <p className="public-kicker">Baloch Students Council, Peshawar</p>
             <h1>Read, learn and share.</h1>
-            <p className="lead">BSC E-Library is a student library portal for discovering available books, requesting physical copies, tracking loans and building a reading habit.</p>
+            <p className="lead">BSC Peshawar is a student library portal for discovering available books, requesting physical copies, tracking loans and building a reading habit.</p>
             <p>Students register and verify their email, then wait for approval from the Education Secretary before accessing the library.</p>
             <div className="public-actions">
               <Link className="btn btn-primary" to="/register">Create student account</Link>
@@ -61,7 +61,7 @@ function PolicyPage({ title, intro, children }) {
         <Link className="policy-back" to="/">← Back to home</Link>
         <article className="panel policy-document">
           <header>
-            <p className="public-kicker">BSC E-Library · Peshawar</p>
+            <p className="public-kicker">BSC Peshawar</p>
             <h1>{title}</h1>
             <p className="muted">{intro}</p>
           </header>
@@ -119,10 +119,10 @@ export function PrivacyPolicy() {
 
 export function TermsOfService() {
   return (
-    <PolicyPage title="Terms of Service" intro="Membership, book borrowing and responsible use of BSC E-Library.">
+    <PolicyPage title="Terms of Service" intro="Membership, book borrowing and responsible use of BSC Peshawar.">
       <section>
         <h2>1. Membership and access</h2>
-        <p>BSC E-Library is operated by Baloch Students Council, Peshawar for student library services. By using the library, you agree to these rules. Provide accurate account information, verify your email and wait for Education Secretary approval. Pending, suspended or inactive accounts cannot access library services. Keep your credentials secure and do not share your account.</p>
+        <p>BSC Peshawar is operated by Baloch Students Council, Peshawar for student library services. By using the library, you agree to these rules. Provide accurate account information, verify your email and wait for Education Secretary approval. Pending, suspended or inactive accounts cannot access library services. Keep your credentials secure and do not share your account.</p>
       </section>
       <section>
         <h2>2. Borrowing and returning books</h2>
