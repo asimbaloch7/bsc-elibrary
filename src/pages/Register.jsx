@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
 import { PolicyLinks } from '../components/PolicyLinks';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import logo from '../assets/logo-256.webp';
 
 export function Register() {
@@ -68,7 +69,7 @@ export function Register() {
         <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
           {busy ? 'Creating account…' : 'Create account'}
         </button>
-        <button type="button" className="btn btn-ghost google-auth" disabled={busy||!configured} onClick={async()=>{setBusy(true);setError('');try{await google();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}}>Sign up with Google</button>
+        <GoogleAuthButton disabled={busy||!configured} onClick={async()=>{setBusy(true);setError('');try{await google();}catch(e){setError(friendlyAuthError(e));}finally{setBusy(false);}}}>Sign up with Google</GoogleAuthButton>
         <p className="auth-switch">
           Already registered? <Link to="/login">Sign in</Link>
         </p>
