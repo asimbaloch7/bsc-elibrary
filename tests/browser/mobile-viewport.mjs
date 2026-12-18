@@ -19,6 +19,9 @@ try {
   const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');
   const {Navbar}=await server.ssrLoadModule('/src/components/Navbar.jsx');
   const {Footer}=await server.ssrLoadModule('/src/components/Footer.jsx');
+  const {Login}=await server.ssrLoadModule('/src/pages/Login.jsx');
+  const {Register}=await server.ssrLoadModule('/src/pages/Register.jsx');
+  const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
   const longTitle='AnExtremelyLongUnbrokenBookTitle'.repeat(12);
   const loan={id:'loan',bookId:'title',bookTitle:longTitle,status:'borrowed',effectiveStatus:'borrowed',
     readingPercent:25,borrowDate:new Date('2026-12-18T12:00:00Z'),dueDate:new Date('2027-01-18T12:00:00Z')};
@@ -40,7 +43,15 @@ try {
       h(Footer))));
   const {default:logoSrc}=await server.ssrLoadModule('/src/assets/logo-256.webp');
   const logoData='data:image/webp;base64,'+(await readFile('src/assets/logo-256.webp')).toString('base64');
-  const html='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles.join('\n')+'</style></head><body>'+view.replaceAll(logoSrc,logoData)+'</body></html>';
+  const documentFor=markup=>'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles.join('\n')+'</style></head><body>'+markup.replaceAll(logoSrc,logoData)+'</body></html>';
+  const html=documentFor(view);
+  const authFixtures=[
+    [Login,'Continue with Google'],
+    [Register,'Sign up with Google'],
+  ].map(([Component,label])=>({
+    label,
+    html:documentFor(renderToStaticMarkup(h(MemoryRouter,null,h(AuthProvider,null,h(ToastProvider,null,h(Component)))))),
+  }));
   browser=await chromium.launch({headless:true});
   for (const width of [320,360,375,390,430,640,768,1024,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
@@ -64,6 +75,23 @@ try {
     }
     assert.ok(layout.elements.find(el=>el.selector==='.student-book-progress select').height>=44);
     if(width<=640)assert.ok(layout.elements.find(el=>el.selector==='.request-row .btn').height>=44);
+    for (const fixture of authFixtures) {
+      await page.setContent(fixture.html,{waitUntil:'load'});
+      const button=page.getByRole('button',{name:fixture.label,exact:true});
+      assert.equal(await button.count(),1,'Expected exactly one Google button');
+      const dimensions=await button.evaluate(el=>{
+        const rect=el.getBoundingClientRect(),icon=el.querySelector('svg').getBoundingClientRect();
+        const viewport=document.documentElement.clientWidth;
+        return {left:rect.left,right:rect.right,height:rect.height,viewport,
+          iconWidth:icon.width,iconHeight:icon.height,iconLeft:icon.left,iconRight:icon.right,
+          overflow:document.documentElement.scrollWidth>viewport+1};
+      });
+      assert.equal(dimensions.overflow,false,`${fixture.label} page overflows at ${width}px`);
+      assert.ok(dimensions.left>=-1&&dimensions.right<=dimensions.viewport+1&&dimensions.height>=44);
+      assert.equal(dimensions.iconWidth,20);
+      assert.equal(dimensions.iconHeight,20);
+      assert.ok(dimensions.iconLeft>=dimensions.left&&dimensions.iconRight<=dimensions.right);
+    }
     assert.deepEqual(errors,[],`Unexpected fixture console errors at ${width}px`);
     await page.close();
     console.log(`Responsive layout passed at ${width}px`);

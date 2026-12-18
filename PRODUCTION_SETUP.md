@@ -97,3 +97,14 @@ The Dashboard and Reports pages expose **Reset reading records** and **Reset all
 - The reset does not alter accounts, authentication, categories, book covers, inventory quantities or suspension/approval settings. If test lost/damaged events changed quantities, verify the physical stock and correct the book quantities separately.
 - Deploy the updated Firestore security rules and indexes to protect the new server-managed settings and accelerate post-reset counts. The fallback scans only the relevant post-reset return date range if the new index is not ready. The app uses the existing three server-only runtime variables.
 - Test against the demo/emulator or disposable data first. Do not invoke the production reset unless an administrator deliberately confirms it.
+
+## Google sign-in branded authentication domain
+
+Firebase Hosting domain ownership verification is not enough to switch sign-in: wait for the custom auth domain `auth.bscpeshawar.online` to show **Connected** (not Minting certificate) and verify that HTTPS serves the Firebase auth handler and iframe. Keep the main site on Cloudflare Pages at `bscpeshawar.online`.
+
+1. In Firebase Authentication > Settings > Authorized domains, verify that both `bscpeshawar.online` and `auth.bscpeshawar.online` are authorized. Retain existing working Firebase domains.
+2. In Google Cloud > Google Auth Platform > Clients, select the existing Web OAuth client used by Firebase Authentication. Add the exact authorized redirect URI `https://auth.bscpeshawar.online/__/auth/handler`; do not remove the existing redirect URI. Keep the OAuth client ID and secret unchanged.
+3. In Cloudflare Pages > bsc-elibrary > Settings > Variables and Secrets, edit the **Production build** variable `VITE_FIREBASE_AUTH_DOMAIN` from `bsc-library-d2786.firebaseapp.com` to `auth.bscpeshawar.online` (hostname only, no scheme/path). The app already passes this environment value to Firebase SDK initialization; do not hardcode it or modify unrelated Firebase project variables. Preview environments must use their own test project.
+4. Redeploy the current main commit so Vite embeds the new value. In a fresh private browser window, verify Google sign-in, returning to the library and preservation of the existing Firebase UID and role. Also test email/password, registration, and password reset. If the new login fails, restore the previous build variable, redeploy and retain both authorized redirect URIs while troubleshooting.
+
+The Google button shares a local inline brand mark on login and registration; the underlying Firebase popup flow and access controls remain unchanged. See https://firebase.google.com/docs/auth/web/google-signin#customizing-the-redirect-domain-for-google-sign-in and https://developers.google.com/identity/branding-guidelines.

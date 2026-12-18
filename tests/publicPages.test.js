@@ -44,6 +44,15 @@ test('public policy routes and homepage are accessible without exposing private 
       const page = await render(path);
       assert.match(page, /href="\/privacy-policy"/);
       assert.match(page, /href="\/terms-of-service"/);
+      const googleButton = page.match(/<button[^>]*class="btn btn-ghost google-auth"[^>]*>[\s\S]*?<\/button>/)?.[0];
+      assert.ok(googleButton, 'Google authentication button exists');
+      assert.match(googleButton, /type="button"/);
+      assert.match(googleButton, /disabled=""/);
+      assert.match(googleButton, /aria-hidden="true"/);
+      for (const color of ['#EA4335', '#4285F4', '#FBBC05', '#34A853']) {
+        assert.ok(googleButton.includes(color), 'Google mark uses all four brand colors');
+      }
+      assert.ok(googleButton.includes(path === '/login' ? 'Continue with Google' : 'Sign up with Google'));
     }
     for (const path of ['/books/some-book', '/my-books', '/admin/members', '/admin/reports']) {
       const page = await render(path);

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
 import { PolicyLinks } from '../components/PolicyLinks';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import logo from '../assets/logo-256.webp';
 
 export function Login() {
@@ -73,7 +74,7 @@ export function Login() {
         <button type="submit" className="btn btn-primary" disabled={busy || !configured}>
           {busy ? 'Signing in…' : 'Enter the library'}
         </button>
-        <button type="button" className="btn btn-ghost google-auth" disabled={busy||!configured} onClick={()=>other(google)}>Continue with Google</button>
+        <GoogleAuthButton disabled={busy||!configured} onClick={()=>other(google)}>Continue with Google</GoogleAuthButton>
         <button type="button" className="btn btn-ghost" disabled={busy||!configured||!form.email} onClick={()=>other(async()=>{await reset(form.email);toast.success('If the account exists, a reset link has been sent.');})}>Forgot password? Send reset link</button>
         <p className="auth-switch">
           New student? <Link to="/register">Create an account</Link>
