@@ -1,5 +1,5 @@
 import {collection,doc,getDoc,getDocs,runTransaction,serverTimestamp,updateDoc,onSnapshot,query,where,limit,Timestamp} from 'firebase/firestore';
-import {isActiveMember,canSuspendMember} from '../lib/accountStatus.js';
+import {isActiveMember,canSuspendMember,memberStatusUpdatePlan} from '../lib/accountStatus.js';
 import {db} from '../lib/firebase';
 import {newStudentFields,canApproveStudent} from '../lib/membership.js';
 import {eligibleBorrowers} from '../lib/borrowerEligibility.js';
@@ -32,6 +32,14 @@ export async function getStudents(){return (await getMembers()).filter(u=>u.role
 export async function updateAccess(uid,key,value,legacyStatus=false){
  if(!((key==='role'&&['student','secretary','admin'].includes(value))||(key==='status'&&['active','suspended'].includes(value))))throw Error('Invalid access settings.');
  await updateDoc(doc(db,'users',uid),{...(key==='role'&&legacyStatus?{status:'active'}:{}),[key]:value});
+}
+// The admin status selector must lift the timed restriction as well as any
+// legacy manual suspension. Use existing authorized writes, not new rules.
+export async function updateMemberStatus(actor,target,value){
+ if(actor?.role!=='admin'||!isActiveMember(actor)||actor.id===target.id)throw Error('Only an administrator can change account status.');
+ const {updateStatus,lift}=memberStatusUpdatePlan(actor,target,value);
+ if(updateStatus)await updateAccess(target.id,'status',value);
+ if(lift)await setTimedSuspension(actor,{...target,status:'active'},null);
 }
 export async function updateMemberProfile(uid,v){await updateDoc(doc(db,'users',uid),{name:String(v.name).trim().slice(0,100),university:String(v.university||'').trim().slice(0,150),department:String(v.department||'').trim().slice(0,150)});}
 

@@ -9,8 +9,16 @@ const requestRef=(uid,bookId)=>doc(db,'bookRequests',requestKey(uid,bookId));
 export function watchBookRequest(uid,bookId,next,error){return onSnapshot(requestRef(uid,bookId),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()?mapDoc(s):null);},error);}
 // Legacy titles may have loans created before loanLocks. Keep the server
 // query, but prepare it as the button opens so it can overlap other reads.
+const activeLoanQuery=(uid,bookId)=>query(collection(db,'borrowRecords'),where('studentId','==',uid),where('bookId','==',bookId),where('status','==','borrowed'),limit(1));
+// Listen only to this student's active copy of this title, with the existing
+// composite index. Unconfirmed cached results must not enable requests.
+export function watchActiveBookLoan(uid,bookId,next,error){
+ return onSnapshot(activeLoanQuery(uid,bookId),{includeMetadataChanges:true},snapshot=>{
+  next(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites?null:!snapshot.empty);
+ },error);
+}
 async function checkActiveLoan(uid,bookId){
- const active=await getDocsFromServer(query(collection(db,'borrowRecords'),where('studentId','==',uid),where('bookId','==',bookId),where('status','==','borrowed'),limit(1)));
+ const active=await getDocsFromServer(activeLoanQuery(uid,bookId));
  if(!active.empty)throw Error('You already have an active loan for this title.');
 }
 export function prepareBookRequest(uid,bookId){

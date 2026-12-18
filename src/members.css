@@ -1,0 +1,41 @@
+/* Member controls must never depend on horizontally scrolling a wide table. */
+.member-directory{
+ display:grid;
+ gap:12px;
+ min-width:0;
+}
+.member-card{
+ display:grid;
+ grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.8fr);
+ gap:16px;
+ align-items:start;
+ padding:18px;
+ background:var(--paper);
+ border:1px solid var(--line);
+ border-radius:12px;
+ min-width:0;
+}
+.member-card > *{min-width:0}
+.member-identity,.member-field,.member-controls{display:grid;gap:6px;align-content:start}
+.member-identity{overflow-wrap:anywhere}
+.member-identity strong{font-size:1rem}
+.member-identity span{color:var(--muted);font-size:.87rem}
+.member-label{color:var(--muted);font-size:.78rem;font-weight:600}
+.member-field select{width:100%;min-width:0;max-width:100%}
+.member-suspension{display:block;overflow-wrap:anywhere;color:#78520e;background:#fff2d8;padding:6px 8px;border-radius:7px;font-size:.76rem}
+.member-primary-actions,.member-card .member-actions .action-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;min-width:0}
+.member-card .member-actions{margin:0;min-width:0;gap:8px}
+.member-card .member-actions label{flex:0 1 88px;min-width:0}
+.member-card .member-actions input{width:100%;min-height:44px}
+.member-card .btn{min-height:44px;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center;justify-content:center}
+.member-primary-actions .btn,.member-card .member-actions .action-row .btn{flex:1 1 110px}
+.member-card .member-actions .btn-danger{justify-self:start}
+.member-card .field-error{overflow-wrap:anywhere}
+@media(max-width:1000px){
+ .member-card{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px;gap:12px}
+ .member-identity,.member-controls{grid-column:1/-1}
+}
+@media(max-width:380px){
+ .member-card{grid-template-columns:minmax(0,1fr);padding:14px}
+ .member-card .member-actions .btn-danger{justify-self:stretch}
+}

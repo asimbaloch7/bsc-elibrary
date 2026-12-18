@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,writeBatch} from 'firebase/firestore';
 let env;
 const user=(id,verified=true)=>env.authenticatedContext(id,{email:id+'@example.test',email_verified:verified}).firestore();
 const profile=(id,role,status)=>({name:id,email:id+'@example.test',role,...(status===undefined?{}:{status})});
@@ -79,6 +79,28 @@ test('record reset settings are readable by approved members but only server cre
   await assertFails(setDoc(setting(user(id)),{readingResetAt:serverTimestamp()}));
  }
  await assertFails(getDoc(setting(env.unauthenticatedContext().firestore())));
+});
+
+test('book detail query follows direct issue and return without revealing another member’s loans',async()=>{
+ const member=user('legacy'),staff=user('sec'),other=user('s');
+ const bookId='ui-title',recordId='ui-direct-loan';
+ const active=db=>query(collection(db,'borrowRecords'),where('studentId','==','legacy'),where('bookId','==',bookId),where('status','==','borrowed'),limit(1));
+ await assertSucceeds(setDoc(doc(staff,'books',bookId),{title:'UI test',author:'Test',category:'History',totalCopies:1,availableCopies:1}));
+ assert.equal((await assertSucceeds(getDocs(active(member)))).empty,true);
+ const issue=writeBatch(staff);
+ issue.update(doc(staff,'books',bookId),{availableCopies:0});
+ issue.set(doc(staff,'loanLocks','legacy_'+bookId),{studentId:'legacy',bookId,recordId});
+ issue.set(doc(staff,'borrowRecords',recordId),{studentId:'legacy',bookId,status:'borrowed',borrowDate:serverTimestamp(),dueDate:Timestamp.fromMillis(Date.now()+86400000),returnDate:null});
+ await assertSucceeds(issue.commit());
+ assert.equal((await assertSucceeds(getDocs(active(member)))).size,1);
+ await assertFails(getDocs(active(other)));
+ await assertFails(getDocs(active(user('suspended'))));
+ const close=writeBatch(staff);
+ close.update(doc(staff,'books',bookId),{availableCopies:1});
+ close.delete(doc(staff,'loanLocks','legacy_'+bookId));
+ close.update(doc(staff,'borrowRecords',recordId),{status:'returned',returnDate:serverTimestamp()});
+ await assertSucceeds(close.commit());
+ assert.equal((await assertSucceeds(getDocs(active(member)))).empty,true);
 });
 
 test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
