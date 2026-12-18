@@ -24,7 +24,6 @@ export function StudentBooks() {
   const [resetAt,setResetAt]=useState(undefined),[resetError,setResetError]=useState('');
   useEffect(()=>{if(!user?.uid)return;setResetAt(undefined);setResetError('');return watchReadingReset(value=>{setResetAt(value);setResetError('');},e=>setResetError(libraryError(e)));},[user?.uid,attempt]);
   async function progress(record,percent){setBusy(record.id);setError('');try{await setReadingProgress(record,percent);}catch(e){setError(libraryError(e));}finally{setBusy('');}}
-  const control=record=>resetAt===undefined||resetError?<span>—</span>:record.status!=='borrowed'?<span>{readingProgress(record,resetAt)}%</span>:<label>Reading progress<select aria-label={'Reading progress for '+record.bookTitle} disabled={!!busy} value={readingProgress(record,resetAt)} onChange={e=>progress(record,Number(e.target.value))}>{[...new Set([0,25,50,75,100,readingProgress(record,resetAt)])].sort((a,b)=>a-b).map(v=><option key={v} value={v}>{v}%</option>)}</select></label>;
 
   useEffect(() => {
     if (!user) return undefined;
@@ -45,10 +44,41 @@ export function StudentBooks() {
     };
   }, [records,closed]);
 
-  useEffect(()=>{if(!user?.uid||!historyReady||resetAt===undefined)return;let active=true;setReadCount(null);countStudentReadings(user.uid,resetAt).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,closed,attempt,resetAt]);
+  useEffect(()=>{if(!user?.uid||!historyReady||historyError||resetError||resetAt===undefined)return;let active=true;setReadCount(null);countStudentReadings(user.uid,resetAt).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,historyError,resetError,closed,attempt,resetAt]);
+
+  return <StudentBooksView
+    current={current} history={history} loading={loading} historyReady={historyReady}
+    error={error} activeError={activeError} historyError={historyError}
+    countError={countError} resetError={resetError} resetAt={resetAt}
+    readCount={readCount} busy={busy} more={more} onProgress={progress}
+    onRetry={()=>setAttempt(n=>n+1)} onLoadMore={()=>setSize(n=>n+30)}
+    requests={isStudent?<RequestList/>:null}
+  />;
+}
+
+// Presentational view: the responsive layout can be exercised without live
+// credentials or changing a student's real loans.
+export function StudentBooksView({
+  current=[], history=[], loading=false, historyReady=true,
+  error='', activeError='', historyError='', countError='', resetError='',
+  resetAt, readCount=null, busy='', more=false, onProgress, onRetry, onLoadMore, requests
+}) {
+  const progressText=record=>resetAt===undefined||resetError?'—':readingProgress(record,resetAt)+'%';
+  const control=record=>{
+    if(resetAt===undefined||resetError)return <span>—</span>;
+    const percent=readingProgress(record,resetAt);
+    const options=[...new Set([0,25,50,75,100,percent])].sort((a,b)=>a-b);
+    return <label className="student-book-progress">
+      Reading progress
+      <select aria-label={'Reading progress for '+record.bookTitle} disabled={!!busy} value={percent}
+        onChange={e=>onProgress(record,Number(e.target.value))}>
+        {options.map(v=><option key={v} value={v}>{v}%</option>)}
+      </select>
+    </label>;
+  };
 
   return (
-    <div className="page">
+    <div className="page student-books-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">My Books</p>
@@ -58,8 +88,8 @@ export function StudentBooks() {
       </header>
 
       {error&&<p className="banner banner-error">{error}</p>}
-      {(activeError||historyError||countError||resetError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError||resetError}</p><button type="button" className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry loading records</button></div>}
-      <div className="library-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError||loading?'—':current.length}</h2></section><section className="panel"><p>Books read · current record period</p><h2>{countError||resetError?'—':readCount??'—'}</h2><small>{resetAt?'Since '+formatDate(resetAt):'Counted automatically when a book is returned.'}</small></section></div>
+      {(activeError||historyError||countError||resetError)&&<div className="banner banner-error" role="alert"><p>{activeError||historyError||countError||resetError}</p><button type="button" className="btn btn-ghost" onClick={onRetry}>Retry loading records</button></div>}
+      <div className="library-stats student-books-stats"><section className="panel"><p>Currently borrowed</p><h2>{activeError||loading?'—':current.length}</h2></section><section className="panel"><p>Books read · current record period</p><h2>{countError||resetError||historyError?'—':readCount??'—'}</h2><small>{resetAt?'Since '+formatDate(resetAt):'Counted automatically when a book is returned.'}</small></section></div>
       <section className="panel">
         <h2>Currently borrowed</h2>
         {activeError?<p>Active loans could not be loaded.</p>:loading?<p role="status">Loading active loans…</p>:current.length === 0 ? (
@@ -77,8 +107,8 @@ export function StudentBooks() {
             {current.map((record) => {
               const remaining = daysUntil(record.dueDate);
               return (
-                <article key={record.id} className="record-card">
-                  <div>
+                <article key={record.id} className="record-card student-loan-card">
+                  <div className="student-loan-details">
                     <Link to={`/books/${record.bookId}`}>
                       <h3>{record.bookTitle}</h3>
                     </Link>
@@ -99,38 +129,27 @@ export function StudentBooks() {
         )}
       </section>
 
-      {isStudent&&<RequestList/>}
+      {requests}
       <section className="panel">
         <h2>Borrow history</h2>
         {!historyReady?<p>Loading history…</p>:historyError?<p>Borrow history could not be loaded.</p>:history.length === 0 ? (
           <p className="muted">Returned books will appear here with both dates.</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Book</th>
-                  <th>Borrowed</th>
-                  <th>Closed / status</th>
-                  <th>Reading progress</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((record) => (
-                  <tr key={record.id}>
-                    <td>
-                      <Link to={`/books/${record.bookId}`}>{record.bookTitle}</Link>
-                    </td>
-                    <td>{formatDate(record.borrowDate)}</td>
-                    <td>{formatDate(record.returnDate)} · {record.status}</td>
-                    <td>{control(record)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="student-history-list">
+            {history.map(record=>(
+              <li key={record.id} className="student-history-card">
+                <Link className="student-history-title" to={`/books/${record.bookId}`}>{record.bookTitle}</Link>
+                <dl className="student-history-fields">
+                  <div><dt>Borrowed</dt><dd>{formatDate(record.borrowDate)}</dd></div>
+                  <div><dt>Closed</dt><dd>{formatDate(record.returnDate)}</dd></div>
+                  <div><dt>Status</dt><dd><StatusBadge status={record.status}/></dd></div>
+                  <div><dt>Reading progress</dt><dd>{progressText(record)}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
         )}
-        {more&&historyReady&&!historyError&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+30)}>Load more history</button>}
+        {more&&historyReady&&!historyError&&<button className="btn btn-ghost" onClick={onLoadMore}>Load more history</button>}
       </section>
     </div>
   );
