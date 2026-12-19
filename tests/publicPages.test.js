@@ -39,6 +39,28 @@ test('public policy routes and homepage are accessible without exposing private 
     assert.match(privacy, /Google Sign-In and passwords/);
     assert.match(privacy, /Retention and account deletion/);
     assert.match(privacy, /Education Secretary/);
+    const { PublicHeaderView } = await server.ssrLoadModule('/src/pages/PublicPages.jsx');
+    const { FooterView } = await server.ssrLoadModule('/src/components/Footer.jsx');
+    const session = (role,status='active',verified=true)=>({
+      user:{uid:'u'},profile:{id:'u',role,status},loading:false,verified,
+    });
+    async function renderNavigation(auth) {
+      const tree=h(MemoryRouter,null,h(PublicHeaderView,{session:auth}),h(FooterView,{session:auth}));
+      const stream=await renderToReadableStream(tree);
+      await stream.allReady;
+      return new Response(stream).text();
+    }
+    const member=await renderNavigation(session('student'));
+    assert.match(member,/Sign out/);
+    assert.doesNotMatch(member,/href="\/login"/);
+    assert.match(member,/href="\/my-books"/);
+    assert.doesNotMatch(member,/href="\/admin\//);
+    const staff=await renderNavigation(session('secretary'));
+    assert.match(staff,/href="\/admin\/dashboard"/);
+    assert.match(staff,/href="\/my-books"/);
+    const pending=await renderNavigation(session('student','pending'));
+    assert.match(pending,/Sign out/);
+    assert.doesNotMatch(pending,/href="\/my-books"|href="\/admin\//);
     const terms = await render('/terms-of-service');
     assert.match(terms, /<h1>Terms of Service<\/h1>/);
     assert.match(terms, /<strong>BSC Peshawar<\/strong>/);

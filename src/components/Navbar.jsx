@@ -3,6 +3,7 @@ import {Link,NavLink,useLocation,useNavigate} from 'react-router-dom';
 import {BookOpen,Library,ClipboardList,LogOut,Menu,X,ChevronDown,User,LayoutDashboard,Users,FolderOpen,PlusCircle} from 'lucide-react';
 import logo from '../assets/logo-256.webp';
 import {useAuth} from '../context/AuthContext';
+import {logoutAndNavigate} from '../lib/sessionNavigation.js';
 import {preloadMyBooks} from '../lib/routePreload.js';
 const catalog={to:'/',label:'Explore books',icon:Library};
 const staffGroups=[{label:'Library',icon:BookOpen,items:[{to:'/admin/books',label:'Manage books',icon:BookOpen},{to:'/admin/categories',label:'Categories',icon:FolderOpen}]},{label:'Circulation',icon:ClipboardList,items:[{to:'/admin/requests',label:'Book requests',icon:ClipboardList},{to:'/admin/issue',label:'Issue book',icon:PlusCircle},{to:'/admin/activity',label:'Borrow activity',icon:ClipboardList}]}];
@@ -12,7 +13,7 @@ export function Navbar(){
  const close=()=>{setOpen(false);setMenu('');};
  useEffect(()=>{setOpen(false);setMenu('');},[location.pathname]);
  useEffect(()=>{const outside=e=>{if(root.current&&!root.current.contains(e.target))close();};const escape=e=>{if(e.key==='Escape'){const trigger=root.current?.querySelector('[aria-expanded="true"]:focus-within')||root.current?.querySelector('[data-trigger="'+(menu||'mobile')+'"]');close();trigger?.focus();}};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};},[menu]);
- async function handleLogout(){setBusy(true);setError('');try{await logout();navigate('/login',{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function handleLogout(){setBusy(true);setError('');try{await logoutAndNavigate(logout,navigate);}catch(e){setError(e.message);}finally{setBusy(false);}}
  const initials=(profile?.name||'Member').trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase();
  function group(g){const Icon=g.icon;const active=g.items.some(i=>location.pathname===i.to||location.pathname.startsWith(i.to+'/'));return <div className="nav-group" key={g.label}><button data-trigger={g.label} type="button" className={'nav-item nav-trigger'+(active?' is-active':'')} aria-expanded={menu===g.label} aria-controls={'nav-'+g.label} onClick={()=>setMenu(v=>v===g.label?'':g.label)}><Icon size={17} aria-hidden="true"/>{g.label}<ChevronDown size={14}/></button><div id={'nav-'+g.label} className={'nav-dropdown'+(menu===g.label?' is-open':'')}><span className="nav-group-label">{g.label}</span>{g.items.map(i=><NavItem key={i.to} item={i} close={close}/>)}</div></div>;}
  return <header className="navbar modern-nav" ref={root}><div className="navbar-inner">

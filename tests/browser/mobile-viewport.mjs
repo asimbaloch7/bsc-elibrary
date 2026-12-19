@@ -9,7 +9,7 @@ import {chromium} from 'playwright';
 // Read the actual compiled stylesheet and render the real production component
 // with synthetic records. Never sign in, contact Firebase, or use student data.
 const files=await readdir('dist/assets');
-const styles=await Promise.all(files.filter(f=>f.startsWith('index-')&&f.endsWith('.css')).map(f=>readFile('dist/assets/'+f,'utf8')));
+const styles=await Promise.all(files.filter(f=>(f.startsWith('index-')||f.startsWith('PublicPages-'))&&f.endsWith('.css')).map(f=>readFile('dist/assets/'+f,'utf8')));
 assert.ok(styles.length,'Expected the compiled application stylesheet');
 for (const key of ['VITE_FIREBASE_API_KEY','VITE_FIREBASE_PROJECT_ID','VITE_FIREBASE_AUTH_DOMAIN']) process.env[key]='';
 const server=await createServer({mode:'test',server:{middlewareMode:true,ws:false},appType:'custom'});
@@ -18,7 +18,9 @@ try {
   const {StudentBooksView}=await server.ssrLoadModule('/src/pages/StudentBooks.jsx');
   const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');
   const {Navbar}=await server.ssrLoadModule('/src/components/Navbar.jsx');
-  const {Footer}=await server.ssrLoadModule('/src/components/Footer.jsx');
+  const {FooterView}=await server.ssrLoadModule('/src/components/Footer.jsx');
+  const {PublicHeaderView}=await server.ssrLoadModule('/src/pages/PublicPages.jsx');
+  const session={user:{uid:'test'},profile:{id:'test',role:'admin',status:'active'},verified:true,loading:false};
   const {Login}=await server.ssrLoadModule('/src/pages/Login.jsx');
   const {Register}=await server.ssrLoadModule('/src/pages/Register.jsx');
   const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
@@ -40,11 +42,12 @@ try {
         // Exercise the global page-grid fix on a different wide admin table.
         h('div',{className:'page'},h('section',{className:'panel'},h('div',{className:'table-wrap',id:'admin-table'},
           h('table',null,h('tbody',null,h('tr',null,h('td',null,longTitle),h('td',null,'Returned')))))))),
-      h(Footer))));
+      h(FooterView,{session}))));
   const {default:logoSrc}=await server.ssrLoadModule('/src/assets/logo-256.webp');
   const logoData='data:image/webp;base64,'+(await readFile('src/assets/logo-256.webp')).toString('base64');
   const documentFor=markup=>'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles.join('\n')+'</style></head><body>'+markup.replaceAll(logoSrc,logoData)+'</body></html>';
   const html=documentFor(view);
+  const policyFixture=documentFor(renderToStaticMarkup(h(MemoryRouter,null,h('div',{className:'app-shell'},h(PublicHeaderView,{session}),h(FooterView,{session})))));
   const authFixtures=[
     [Login,'Continue with Google'],
     [Register,'Sign up with Google'],
@@ -63,7 +66,7 @@ try {
     const layout=await page.evaluate(()=>{
       const viewport=document.documentElement.clientWidth;
       const overflow=document.documentElement.scrollWidth>viewport+1;
-      const selectors=['.navbar-inner','.brand','.student-books-stats','.student-loan-card','.student-book-progress select','.request-panel','.request-row .btn','.student-history-card','#admin-table'];
+      const selectors=['.navbar-inner','.brand','.student-books-stats','.student-loan-card','.student-book-progress select','.request-panel','.request-row .btn','.student-history-card','#admin-table','.site-footer-inner','.site-footer-grid'];
       const elements=selectors.map(selector=>{
         const el=document.querySelector(selector),r=el.getBoundingClientRect();
         return {selector,left:r.left,right:r.right,width:r.width,height:r.height};
@@ -76,6 +79,10 @@ try {
     }
     assert.ok(layout.elements.find(el=>el.selector==='.student-book-progress select').height>=44);
     if(width<=640)assert.ok(layout.elements.find(el=>el.selector==='.request-row .btn').height>=44);
+    await page.setContent(policyFixture,{waitUntil:'load'});
+    assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),1);
+    assert.equal(await page.locator('.public-header .brand img').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false,'Policy page overflow at '+width);
     for (const fixture of authFixtures) {
       await page.setContent(fixture.html,{waitUntil:'load'});
       const button=page.getByRole('button',{name:fixture.label,exact:true});

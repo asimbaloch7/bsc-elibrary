@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
+import { useSessionQuery } from '../context/sessionData.js';
 import { useToast } from '../context/ToastContext';
 import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
 import { returnBook, renewBook, subscribeToBorrows, withEffectiveStatus } from '../services/borrows';
 
+const EMPTY_ROWS = [];
 const FILTERS = [
   { id: 'active', label: 'Active' },
   { id: 'overdue', label: 'Overdue' },
@@ -18,17 +20,17 @@ const FILTERS = [
 
 export function AdminActivity() {
   const toast = useToast();
-  const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('active');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
-  const [size,setSize]=useState(50),[more,setMore]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[fallback,setFallback]=useState(false);
-
-  useEffect(() => {
-    setLoading(true);setError('');setRecords([]);setMore(false);
-    return subscribeToBorrows((next,hasMore,usingFallback)=>{setRecords(next);setMore(hasMore);setFallback(Boolean(usingFallback));setError('');setLoading(false);},e=>{setError(libraryError(e));setLoading(false);},{filter,size});
-  }, [filter,size,attempt]);
+  const [size,setSize] = useState(50);
+  const watch = useCallback((next, fail) => subscribeToBorrows(next, fail, {filter,size}), [filter,size]);
+  const query = useSessionQuery('staff:activity:' + filter + ':' + size, watch);
+  const records = query.values?.[0] ?? EMPTY_ROWS;
+  const more = Boolean(query.values?.[1]);
+  const fallback = Boolean(query.values?.[2]);
+  const loading = query.status === 'loading';
+  const error = query.error ? libraryError(query.error) : '';
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -80,7 +82,7 @@ export function AdminActivity() {
         </div>
       </div>
 
-      {error&&<div role="alert" className="banner banner-error">{error} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>}{fallback&&!error&&<p className="muted">Temporary index fallback is active. Deploy indexes for optimal performance. <button className="btn btn-ghost btn-sm" onClick={()=>setAttempt(n=>n+1)}>Reconnect</button></p>}
+      {error&&<div role="alert" className="banner banner-error">{error} <button className="btn btn-ghost" onClick={query.retry}>Retry</button></div>}{fallback&&!error&&<p className="muted">Temporary index fallback is active. Deploy indexes for optimal performance. <button className="btn btn-ghost btn-sm" onClick={query.retry}>Reconnect</button></p>}
       <p className="muted">Showing up to {size} records in this view. Search applies to loaded records; load more to search further.</p>
       {loading ? (
         <LoadingSpinner label="Loading borrow records…" />

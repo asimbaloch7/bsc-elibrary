@@ -1,6 +1,7 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useAuth} from '../context/AuthContext';
+import {useSessionQuery} from '../context/sessionData.js';
 import {subscribeRequests,resolveRequest,watchBookRequest,watchActiveBookLoan,requestBook,prepareBookRequest} from '../services/requests';
 import {issueBook} from '../services/borrows';
 import {formatDate} from '../lib/dates';
@@ -36,16 +37,20 @@ export function RequestBookButton({book}){
 }
 export function RequestList({staff=false,preview=false,onIssued}){
  const {user}=useAuth();const uid=user?.uid;
- const [rows,setRows]=useState([]),[ready,setReady]=useState(false),[more,setMore]=useState(false),[size,setSize]=useState(preview?5:20),[attempt,setAttempt]=useState(0),[loadError,setLoadError]=useState(''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(''),[message,setMessage]=useState(''),[fallback,setFallback]=useState(false);
- useEffect(()=>{if(!uid)return;setReady(false);setLoadError('');return subscribeRequests((next,hasMore,usingFallback)=>{setRows(next);setMore(hasMore);setFallback(Boolean(usingFallback));setLoadError('');setReady(true);},e=>{setLoadError(libraryError(e));setReady(false);},{uid:staff?null:uid,size});},[uid,staff,size,attempt]);
+ const [size,setSize]=useState(preview?5:20),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(''),[message,setMessage]=useState('');
+ const watch=useCallback((next,fail)=>subscribeRequests(next,fail,{uid:staff?null:uid,size}),[uid,staff,size]);
+ const query=useSessionQuery('requests:'+ (staff?'staff':uid)+':'+size,watch);
+ const [rows=[],more=false,fallback=false]=query.values??[];
+ const ready=query.status==='ready';
+ const loadError=query.error?libraryError(query.error):'';
  async function decide(r,status){if(busy)return;setBusy(r.id);setActionError('');setMessage('');try{
   if(status==='issued'){await issueBook({book:{id:r.bookId},student:{id:r.studentId,name:r.studentName},requirePendingRequest:true,expectedRequestedAt:r.requestedAt});setMessage('Book issued successfully to '+r.studentName+'.');onIssued?.();}
   else{await resolveRequest(r,uid,status);setMessage(status==='cancelled'?'Request cancelled.':'Request declined.');}
  }catch(e){setActionError(libraryError(e));}finally{setBusy('');}}
  return <section className="panel request-panel"><div className="section-heading"><h2>{staff?'Pending book requests':'My book requests'}</h2>{preview&&<Link className="btn btn-ghost btn-sm" to="/admin/requests">View all requests</Link>}</div>
  <p className="muted">{staff?'Review requested titles and issue a copy when stock is available.':'Track your requests here. A request does not reserve a copy until the library issues it.'}</p>
- {fallback&&ready&&staff&&<p className="muted" role="status">Temporary index fallback is active. Deploy the missing indexes to restore normal query performance. <button type="button" className="btn btn-ghost btn-sm" onClick={()=>setAttempt(n=>n+1)}>Reconnect</button></p>}
- {loadError?<div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>:!ready?<p role="status">Loading requests…</p>:rows.length===0?<p className="muted">{staff?'No pending requests.':'No requests yet. Open a book to request it.'}</p>:<div className="request-list">{rows.map(r=><article key={r.id} className="request-row"><div className="request-info"><Link to={'/books/'+r.bookId}><strong>{r.bookTitle}</strong></Link>{staff&&<p>Requested by <strong>{r.studentName}</strong></p>}<small className="muted">{formatDate(r.requestedAt)}</small><span className={'request-status request-'+r.status}>{labels[r.status]||r.status}</span></div><div className="action-row">{staff?<><button type="button" className="btn btn-primary" disabled={!!busy} onClick={()=>decide(r,'issued')}>{busy===r.id?'Processing…':'Issue book'}</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>{if(window.confirm('Decline this request?'))decide(r,'declined');}}>Decline</button></>:r.status==='pending'&&<button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>decide(r,'cancelled')}>Cancel request</button>}</div></article>)}</div>}
+ {fallback&&ready&&staff&&<p className="muted" role="status">Temporary index fallback is active. Deploy the missing indexes to restore normal query performance. <button type="button" className="btn btn-ghost btn-sm" onClick={query.retry}>Reconnect</button></p>}
+ {loadError?<div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={query.retry}>Retry</button></div>:!ready?<p role="status">Loading requests…</p>:rows.length===0?<p className="muted">{staff?'No pending requests.':'No requests yet. Open a book to request it.'}</p>:<div className="request-list">{rows.map(r=><article key={r.id} className="request-row"><div className="request-info"><Link to={'/books/'+r.bookId}><strong>{r.bookTitle}</strong></Link>{staff&&<p>Requested by <strong>{r.studentName}</strong></p>}<small className="muted">{formatDate(r.requestedAt)}</small><span className={'request-status request-'+r.status}>{labels[r.status]||r.status}</span></div><div className="action-row">{staff?<><button type="button" className="btn btn-primary" disabled={!!busy} onClick={()=>decide(r,'issued')}>{busy===r.id?'Processing…':'Issue book'}</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>{if(window.confirm('Decline this request?'))decide(r,'declined');}}>Decline</button></>:r.status==='pending'&&<button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>decide(r,'cancelled')}>Cancel request</button>}</div></article>)}</div>}
  {busy&&<p className="muted" role="status">Waiting for the server to confirm this action. Please keep this page open.</p>}{message&&<p className="banner banner-success" role="status">{message}</p>}{actionError&&<p className="banner banner-error" role="alert">{actionError}</p>}
  {!preview&&more&&ready&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+20)}>Load more requests</button>}</section>;
 }
