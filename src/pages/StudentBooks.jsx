@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import { useSessionQuery } from '../context/sessionData.js';
 import {RequestList} from '../components/BookRequests';
 import {libraryError} from '../lib/firestoreErrors.js';
 import {watchReadingReset} from '../services/recordReset.js';
@@ -11,30 +12,43 @@ import { setReadingProgress, countStudentReadings } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
 import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
 
+const EMPTY_ROWS = [];
+
 export function StudentBooks() {
   const { user,isStudent } = useAuth();
-  const [records, setRecords] = useState([]);
-  const [closed,setClosed]=useState([]),[size,setSize]=useState(30),[more,setMore]=useState(false),[historyReady,setHistoryReady]=useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error,setError]=useState('');
-  const [activeError,setActiveError]=useState(''),[historyError,setHistoryError]=useState(''),[attempt,setAttempt]=useState(0);
-  const [busy,setBusy]=useState('');
-  const [readCount,setReadCount]=useState(null);
-  const [countError,setCountError]=useState('');
-  const [resetAt,setResetAt]=useState(undefined),[resetError,setResetError]=useState('');
-  useEffect(()=>{if(!user?.uid)return;setResetAt(undefined);setResetError('');return watchReadingReset(value=>{setResetAt(value);setResetError('');},e=>setResetError(libraryError(e)));},[user?.uid,attempt]);
-  async function progress(record,percent){setBusy(record.id);setError('');try{await setReadingProgress(record,percent);}catch(e){setError(libraryError(e));}finally{setBusy('');}}
-
-  useEffect(() => {
-    if (!user) return undefined;
-    setLoading(true);setActiveError('');setRecords([]);
-    const unsubscribe = subscribeToStudentBorrows(user.uid, (next) => {
-      setRecords(next);setActiveError('');
-      setLoading(false);
-    },err=>{setActiveError(libraryError(err));setLoading(false);});
-    return unsubscribe;
-  }, [user?.uid,attempt]);
-  useEffect(()=>{if(!user?.uid)return;setHistoryReady(false);setHistoryError('');return subscribeToStudentBorrows(user.uid,(next,hasMore)=>{setClosed(next);setMore(hasMore);setHistoryError('');setHistoryReady(true);},err=>{setHistoryError(libraryError(err));setHistoryReady(true);},{history:true,size});},[user?.uid,size,attempt]);
+  const uid = user.uid;
+  const [size,setSize] = useState(30);
+  const [attempt,setAttempt] = useState(0);
+  const [busy,setBusy] = useState('');
+  const [error,setError] = useState('');
+  const [readCount,setReadCount] = useState(null);
+  const [countError,setCountError] = useState('');
+  const activeWatch = useCallback((next, fail) => subscribeToStudentBorrows(uid, next, fail), [uid]);
+  const historyWatch = useCallback((next, fail) => subscribeToStudentBorrows(uid, next, fail, {history:true,size}), [uid,size]);
+  const activeQuery = useSessionQuery('student:active:' + uid, activeWatch);
+  const historyQuery = useSessionQuery('student:history:' + uid + ':' + size, historyWatch);
+  const resetQuery = useSessionQuery('reading:reset', watchReadingReset);
+  const records = activeQuery.values?.[0] ?? EMPTY_ROWS;
+  const closed = historyQuery.values?.[0] ?? EMPTY_ROWS;
+  const more = Boolean(historyQuery.values?.[1]);
+  const loading = activeQuery.status === 'loading';
+  const historyReady = historyQuery.status !== 'loading';
+  const activeError = activeQuery.error ? libraryError(activeQuery.error) : '';
+  const historyError = historyQuery.error ? libraryError(historyQuery.error) : '';
+  const resetError = resetQuery.error ? libraryError(resetQuery.error) : '';
+  const resetAt = resetQuery.values?.[0];
+  function retry() {
+    activeQuery.retry();
+    historyQuery.retry();
+    resetQuery.retry();
+    setAttempt(n=>n+1);
+  }
+  async function progress(record,percent) {
+    setBusy(record.id);setError('');
+    try { await setReadingProgress(record,percent); }
+    catch(e) { setError(libraryError(e)); }
+    finally { setBusy(''); }
+  }
 
   const { current, history } = useMemo(() => {
     const withStatus = withEffectiveStatus(records);
@@ -51,7 +65,7 @@ export function StudentBooks() {
     error={error} activeError={activeError} historyError={historyError}
     countError={countError} resetError={resetError} resetAt={resetAt}
     readCount={readCount} busy={busy} more={more} onProgress={progress}
-    onRetry={()=>setAttempt(n=>n+1)} onLoadMore={()=>setSize(n=>n+30)}
+    onRetry={retry} onLoadMore={()=>setSize(n=>n+30)}
     requests={isStudent?<RequestList/>:null}
   />;
 }

@@ -1,11 +1,30 @@
-import { Link } from 'react-router-dom';
-import { BookOpen, CalendarDays, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { BookOpen, CalendarDays, ShieldCheck, LogOut } from 'lucide-react';
 import { Footer } from '../components/Footer';
 import { PolicyLinks } from '../components/PolicyLinks';
 import logo from '../assets/logo-256.webp';
+import { useAuth } from '../context/AuthContext';
+import { publicSessionAction, logoutAndNavigate } from '../lib/sessionNavigation.js';
 import './public-pages.css';
 
-function PublicHeader() {
+export function PublicHeaderView({ session }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const action = publicSessionAction(session);
+  async function signOut() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await logoutAndNavigate(session.logout, navigate);
+    } catch (err) {
+      setError(err.message || 'Could not sign out. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <header className="public-header">
       <div className="public-header-inner">
@@ -13,10 +32,20 @@ function PublicHeader() {
           <img src={logo} alt="" width="44" height="44" />
           <span><strong>BSC Peshawar</strong><small>Student library</small></span>
         </Link>
-        <Link className="btn btn-ghost" to="/login">Sign in</Link>
+        <div className="public-session-actions">
+          {action === 'login' && <Link className="btn btn-ghost" to="/login">Sign in</Link>}
+          {action === 'logout' && <button type="button" className="btn btn-ghost" disabled={busy} onClick={signOut}>
+            <LogOut size={17} aria-hidden="true" /> {busy ? 'Signing out…' : 'Sign out'}
+          </button>}
+        </div>
       </div>
+      {error && <p className="public-session-error banner banner-error" role="alert">{error}</p>}
     </header>
   );
+}
+
+function PublicHeader() {
+  return <PublicHeaderView session={useAuth()} />;
 }
 
 export function PublicHome() {

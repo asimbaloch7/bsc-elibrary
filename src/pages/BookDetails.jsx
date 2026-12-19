@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, BookMarked, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -9,11 +9,14 @@ import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
 import {useCatalogBook} from '../context/BooksContext';
 import { useAuth } from '../context/AuthContext';
+import { useSessionQuery } from '../context/sessionData.js';
 import { useToast } from '../context/ToastContext';
 import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
 import { deleteBook, subscribeToBook } from '../services/books';
 import { bookHasActiveBorrows, subscribeToBookBorrows, withEffectiveStatus } from '../services/borrows';
+
+const EMPTY_ROWS = [];
 
 export function BookDetails() {
   const { bookId } = useParams();
@@ -22,27 +25,19 @@ export function BookDetails() {
   const toast = useToast();
   const navigate = useNavigate();
   const cached=useCatalogBook(bookId);
-  const [details,setDetails]=useState(null);
-  const book=cached||(details?.id===bookId?details.book:null);
+  const watchBook = useCallback((next,fail)=>subscribeToBook(bookId,next,fail),[bookId]);
+  const watchBorrows = useCallback((next,fail)=>subscribeToBookBorrows(bookId,next,fail),[bookId]);
+  const detailsQuery = useSessionQuery('book:'+bookId,watchBook,!cached);
+  const borrowQuery = useSessionQuery('staff:book-loans:'+bookId,watchBorrows,isAdmin);
+  const book = cached || detailsQuery.values?.[0] || null;
   const {url:coverUrl}=useBookCover(book);
-  const [borrows, setBorrows] = useState([]);
-  const loading=!cached&&details?.id!==bookId;
-  const bookError=cached?'':details?.id===bookId?details.error:'';
-  const [borrowError,setBorrowError]=useState(''),[borrowReady,setBorrowReady]=useState(false),[attempt,setAttempt]=useState(0);
+  const borrows = borrowQuery.values?.[0] ?? EMPTY_ROWS;
+  const loading = !cached && detailsQuery.status === 'loading';
+  const bookError = !cached && detailsQuery.error ? libraryError(detailsQuery.error) : '';
+  const borrowError = borrowQuery.error ? libraryError(borrowQuery.error) : '';
+  const borrowReady = borrowQuery.status === 'ready';
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  const hasCached=Boolean(cached);
-  useEffect(()=>{
-    setDetails(null);
-    if(hasCached)return;
-    return subscribeToBook(bookId,book=>setDetails({id:bookId,book,error:''}),err=>setDetails({id:bookId,book:null,error:libraryError(err)}));
-  },[bookId,hasCached,attempt]);
-  useEffect(() => {
-    setBorrowError('');setBorrowReady(false);setBorrows([]);
-    if(!isAdmin)return;
-    return subscribeToBookBorrows(bookId,rows=>{setBorrows(rows);setBorrowError('');setBorrowReady(true);},err=>{setBorrowError(libraryError(err));setBorrowReady(false);});
-  }, [bookId,isAdmin,attempt]);
 
   const activeBorrows = useMemo(
     () => withEffectiveStatus(borrows).filter((record) => record.effectiveStatus !== 'returned'),
@@ -69,7 +64,7 @@ export function BookDetails() {
   }
 
   if (loading) return <LoadingSpinner label="Opening this title…" />;
-  if (bookError) return <div className="page"><div className="banner banner-error" role="alert">{bookError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div><Link to="/">Back to catalog</Link></div>;
+  if (bookError) return <div className="page"><div className="banner banner-error" role="alert">{bookError} <button className="btn btn-ghost" onClick={detailsQuery.retry}>Retry</button></div><Link to="/">Back to catalog</Link></div>;
   if (!book) {
     return (
       <div className="page">
@@ -137,7 +132,7 @@ export function BookDetails() {
 
       {isAdmin && <section className="panel">
         <h2>Currently borrowed copies</h2>
-        {borrowError?<div className="banner banner-error" role="alert">{borrowError} <button className="btn btn-ghost" onClick={()=>setAttempt(n=>n+1)}>Retry</button></div>:!borrowReady?<p>Loading borrower records…</p>:allAvailable ? (
+        {borrowError?<div className="banner banner-error" role="alert">{borrowError} <button className="btn btn-ghost" onClick={borrowQuery.retry}>Retry</button></div>:!borrowReady?<p>Loading borrower records…</p>:allAvailable ? (
           <p className="available-note">Available — every copy is on the shelf.</p>
         ) : activeBorrows.length === 0 ? (
           <p className="muted">No active borrowers were found for this title.</p>

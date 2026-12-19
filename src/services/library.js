@@ -5,8 +5,9 @@ import {periodBounds,createReportAccumulator,attachMemberIdentities} from '../li
 export async function setReadingProgress(record,percent){if(!Number.isInteger(percent)||percent<0||percent>100)throw Error('Progress must be 0–100.');const ref=doc(db,'borrowRecords',record.id);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(!s.exists())throw Error('Loan not found.');const r=s.data();if(r.status!=='borrowed')throw Error('Only active loans can change reading progress.');tx.update(ref,{readingPercent:percent,readingUpdatedAt:serverTimestamp(),completedAt:percent===100?(r.completedAt||serverTimestamp()):null});});}
 // Each query reads only the requested date range; cursor batches bound memory.
 export async function getReport(period,date){
- const resetAt=await getReadingResetAt();
- const [start,end]=periodBounds(period,date),records=collection(db,'borrowRecords'),acc=createReportAccumulator([start,end],resetAt);
+ const [start,end]=periodBounds(period,date),records=collection(db,'borrowRecords');
+ const reportPromise=getReadingResetAt().then(async resetAt=>{
+ const acc=createReportAccumulator([start,end],resetAt);
  async function scan(field,consume){
   let cursor=null;
   while(true){
@@ -17,14 +18,33 @@ export async function getReport(period,date){
   }
  }
  // Do not query manual completion timestamps: returns already define completion.
- const [, ,members]=await Promise.all([scan('borrowDate',r=>acc.issue(r)),scan('returnDate',r=>acc.close(r)),getDocsFromServer(collection(db,'users'))]);
- return {...attachMemberIdentities(acc.result(),members.docs.map(mapDoc)),start,end,resetAt};
+ await Promise.all([scan('borrowDate',r=>acc.issue(r)),scan('returnDate',r=>acc.close(r))]);
+ return {...acc.result(),start,end,resetAt};
+ });
+ const [report,members]=await Promise.all([reportPromise,getDocsFromServer(collection(db,'users'))]);
+ return attachMemberIdentities(report,members.docs.map(mapDoc));
 }
-export async function getDashboard(){
+export async function getDashboard(onMetric=()=>{}){
  const count=async(c,...w)=>(await getCountFromServer(query(collection(db,c),...w))).data().count;
+ const publish=async(key,promise)=>{
+  const value=await promise;
+  onMetric({[key]:value});
+  return value;
+ };
+ const titles=Promise.all([count('books'),count('books',where('archived','==',true))]).then(([all,archived])=>all-archived);
  const reading=getReadingResetAt().then(async resetAt=>({resetAt,completed:await countStudentReadings(null,resetAt)}));
- const [allTitles,archived,members,active,overdue,readingSummary]=await Promise.all([count('books'),count('books',where('archived','==',true)),count('users'),count('borrowRecords',where('status','==','borrowed')),count('borrowRecords',where('status','==','borrowed'),where('dueDate','<',Timestamp.now())),reading]);
- return {titles:allTitles-archived,members,active,overdue,...readingSummary};
+ const tasks=[
+  publish('titles',titles),
+  publish('members',count('users')),
+  publish('active',count('borrowRecords',where('status','==','borrowed'))),
+  publish('overdue',count('borrowRecords',where('status','==','borrowed'),where('dueDate','<',Timestamp.now()))),
+  reading.then(value=>{onMetric(value);return value;}),
+ ];
+ const results=await Promise.allSettled(tasks);
+ const failed=results.find(result=>result.status==='rejected');
+ if(failed)throw failed.reason;
+ const [titleCount,members,active,overdue,readingSummary]=results.map(result=>result.value);
+ return {titles:titleCount,members,active,overdue,...readingSummary};
 }
 // Keep the existing fast aggregate when no reset has occurred. New composite
 // indexes accelerate the new cutoff query; bounded cursor pages cover older
@@ -50,5 +70,5 @@ export async function countStudentReadings(uid,resetAt=undefined){
   }
  }
 }
-export async function memberRecords(uid,cursor=null){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const s=await getDocs(query(records,owner,orderBy('borrowDate','desc'),...(cursor?[startAfter(cursor)]:[]),limit(31)));return {rows:s.docs.slice(0,30).map(mapDoc),next:s.size>30?s.docs[29]:null};}
-export async function memberTotals(uid){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const count=async(...constraints)=>(await getCountFromServer(query(records,owner,...constraints))).data().count;const resetAt=await getReadingResetAt();const [loans,completed,active]=await Promise.all([count(),countStudentReadings(uid,resetAt),count(where('status','==','borrowed'))]);return {loans,completed,active,resetAt};}
+export async function memberRecords(uid,cursor=null){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const s=await getDocsFromServer(query(records,owner,orderBy('borrowDate','desc'),...(cursor?[startAfter(cursor)]:[]),limit(31)));return {rows:s.docs.slice(0,30).map(mapDoc),next:s.size>30?s.docs[29]:null};}
+export async function memberTotals(uid){const records=collection(db,'borrowRecords'),owner=where('studentId','==',uid);const count=async(...constraints)=>(await getCountFromServer(query(records,owner,...constraints))).data().count;const reading=getReadingResetAt().then(async resetAt=>({resetAt,completed:await countStudentReadings(uid,resetAt)}));const [loans,active,summary]=await Promise.all([count(),count(where('status','==','borrowed')),reading]);return {loans,active,...summary};}

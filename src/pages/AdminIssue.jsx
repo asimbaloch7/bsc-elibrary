@@ -1,15 +1,15 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { useToast } from '../context/ToastContext';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { matchesBookSearch } from '../services/books';
-import { getLoanPeriodDays, issueBook } from '../services/borrows';
-import {libraryError} from '../lib/firestoreErrors.js';
+import { issueBook } from '../services/borrows';
 import {useAuth} from '../context/AuthContext';
 import {useLibraryBooks} from '../context/BooksContext';
-import { getBorrowers } from '../services/users';
+import { useMemberDirectory } from '../context/sessionData.js';
+import { eligibleBorrowers } from '../lib/borrowerEligibility.js';
 
 export function AdminIssue() {
   const toast = useToast();
@@ -18,22 +18,14 @@ export function AdminIssue() {
   const [params] = useSearchParams();
   const {books,loading:initialLoading,complete,error:bookError,retry}=useLibraryBooks();
   const loading=initialLoading||(!complete&&!bookError);
-  const [students, setStudents] = useState([]);
+  const {rows, ready:studentsReady, error:studentError, retry:retryStudents} = useMemberDirectory();
+  const students = eligibleBorrowers(rows, uid);
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
   const [selectedStudentId, setSelectedStudentId] = useState(params.get('studentId') || '');
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
   const [busy, setBusy] = useState(false);
-  const [studentError,setStudentError]=useState(''),[studentsReady,setStudentsReady]=useState(false),[attempt,setAttempt]=useState(0);
-
-  useEffect(() => {
-    let mounted=true;setStudentsReady(false);setStudentError('');
-    getBorrowers(uid).then(rows=>{if(mounted){setStudents(rows);setStudentsReady(true);}}).catch(error=>{if(mounted)setStudentError(libraryError(error));});
-    getLoanPeriodDays().then(days=>{if(mounted)setLoanPeriod(days);});
-    return ()=>{mounted=false;};
-  }, [attempt,uid]);
-
   const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
   const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
   const filteredBooks = useMemo(
@@ -79,8 +71,6 @@ export function AdminIssue() {
     }
   }
 
-  if (loading) return <LoadingSpinner label="Loading issue desk…" />;
-
   return (
     <div className="page">
       <header className="page-header">
@@ -93,10 +83,11 @@ export function AdminIssue() {
         </div>
       </header>
 
-      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>{if(bookError)retry();if(studentError)setAttempt(n=>n+1);}}>Retry</button></div>}
+      {(bookError||studentError)&&<div className="banner banner-error" role="alert">{bookError||studentError} <button className="btn btn-ghost" onClick={()=>{if(bookError)retry();if(studentError)retryStudents();}}>Retry</button></div>}
       <form className="issue-grid" onSubmit={handleIssue}>
         <section className="panel">
           <h2>Choose a book</h2>
+          {loading && (books.length ? <p role="status" className="muted">Loading more titles…</p> : <LoadingSpinner label="Loading books…"/>)}
           <SearchBar value={bookSearch} onChange={value=>{setBookSearch(value);setBookLimit(30);}} placeholder="Search books" />
           <div className="choice-list">
             {filteredBooks.slice(0,bookLimit).map((book) => (
