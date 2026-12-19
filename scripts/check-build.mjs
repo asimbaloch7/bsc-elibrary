@@ -25,7 +25,7 @@ console.log('Build smoke checks passed: entry assets, SPA routing and security h
 
 assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/Permissions-Policy:[^\n]*display-capture=\(\)/,'Site-initiated screen capture policy missing');
 
-assert.deepEqual(JSON.parse(await readFile(resolve(dist,'_routes.json'),'utf8')),{version:1,include:['/api/admin/delete-account','/api/admin/reset-records'],exclude:[]},'Only the admin APIs should invoke Pages Functions');
+assert.deepEqual(JSON.parse(await readFile(resolve(dist,'_routes.json'),'utf8')),{version:1,include:['/api/admin/delete-account','/api/admin/reset-records','/api/notifications/book-request'],exclude:[]},'Only the configured APIs should invoke Pages Functions');
 assert.match(await readFile(resolve(dist,'_headers'),'utf8'),/X-Robots-Tag:\s*noindex, nofollow/i,'Private portal indexing deterrent missing');
 
 const headers=await readFile(resolve(dist,'_headers'),'utf8');

@@ -8,6 +8,7 @@ import {formatDate} from '../lib/dates';
 import {libraryError} from '../lib/firestoreErrors.js';
 import {requestButtonState} from '../lib/requestLogic.js';
 
+const emailLabels={queued:'Email pending',sending:'Sending email',sent:'Email accepted',failed:'Email failed — check with the administrator',unknown:'Email delivery needs review'};
 const labels={pending:'Pending review',issued:'Issued',declined:'Declined',cancelled:'Cancelled'};
 export function RequestBookButton({book}){
  const {user,profile}=useAuth();const uid=user?.uid;
@@ -24,7 +25,7 @@ export function RequestBookButton({book}){
  async function submit(){
   if(state.disabled||!uid)return;
   setBusy(true);setError('');setMessage('');
-  try{await requestBook(uid,book,profile,record,prepared);setMessage('Request sent to the Education Secretary. Track it in My Books.');}catch(e){setError(libraryError(e));}finally{setBusy(false);}
+  try{await requestBook(uid,book,profile,record,prepared);setMessage('Request saved. Track it in My Books.');}catch(e){setError(libraryError(e));}finally{setBusy(false);}
  }
  return <section className="book-request-action">
   <button type="button" className="btn btn-primary" disabled={state.disabled} onPointerDown={()=>prepared?.warm()} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')prepared?.warm();}} onClick={submit}>{state.label}</button>
@@ -50,7 +51,7 @@ export function RequestList({staff=false,preview=false,onIssued}){
  return <section className="panel request-panel"><div className="section-heading"><h2>{staff?'Pending book requests':'My book requests'}</h2>{preview&&<Link className="btn btn-ghost btn-sm" to="/admin/requests">View all requests</Link>}</div>
  <p className="muted">{staff?'Review requested titles and issue a copy when stock is available.':'Track your requests here. A request does not reserve a copy until the library issues it.'}</p>
  {fallback&&ready&&staff&&<p className="muted" role="status">Temporary index fallback is active. Deploy the missing indexes to restore normal query performance. <button type="button" className="btn btn-ghost btn-sm" onClick={query.retry}>Reconnect</button></p>}
- {loadError?<div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={query.retry}>Retry</button></div>:!ready?<p role="status">Loading requests…</p>:rows.length===0?<p className="muted">{staff?'No pending requests.':'No requests yet. Open a book to request it.'}</p>:<div className="request-list">{rows.map(r=><article key={r.id} className="request-row"><div className="request-info"><Link to={'/books/'+r.bookId}><strong>{r.bookTitle}</strong></Link>{staff&&<p>Requested by <strong>{r.studentName}</strong></p>}<small className="muted">{formatDate(r.requestedAt)}</small><span className={'request-status request-'+r.status}>{labels[r.status]||r.status}</span></div><div className="action-row">{staff?<><button type="button" className="btn btn-primary" disabled={!!busy} onClick={()=>decide(r,'issued')}>{busy===r.id?'Processing…':'Issue book'}</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>{if(window.confirm('Decline this request?'))decide(r,'declined');}}>Decline</button></>:r.status==='pending'&&<button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>decide(r,'cancelled')}>Cancel request</button>}</div></article>)}</div>}
+ {loadError?<div className="banner banner-error" role="alert">{loadError} <button className="btn btn-ghost" onClick={query.retry}>Retry</button></div>:!ready?<p role="status">Loading requests…</p>:rows.length===0?<p className="muted">{staff?'No pending requests.':'No requests yet. Open a book to request it.'}</p>:<div className="request-list">{rows.map(r=><article key={r.id} className="request-row"><div className="request-info"><Link to={'/books/'+r.bookId}><strong>{r.bookTitle}</strong></Link>{staff&&<p>Requested by <strong>{r.studentName}</strong></p>}<small className="muted">{formatDate(r.requestedAt)}</small><span className={'request-status request-'+r.status}>{labels[r.status]||r.status}</span>{staff&&emailLabels[r.notificationState]&&<small className="muted">{emailLabels[r.notificationState]}</small>}</div><div className="action-row">{staff?<><button type="button" className="btn btn-primary" disabled={!!busy} onClick={()=>decide(r,'issued')}>{busy===r.id?'Processing…':'Issue book'}</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>{if(window.confirm('Decline this request?'))decide(r,'declined');}}>Decline</button></>:r.status==='pending'&&<button type="button" className="btn btn-ghost" disabled={!!busy} onClick={()=>decide(r,'cancelled')}>Cancel request</button>}</div></article>)}</div>}
  {busy&&<p className="muted" role="status">Waiting for the server to confirm this action. Please keep this page open.</p>}{message&&<p className="banner banner-success" role="status">{message}</p>}{actionError&&<p className="banner banner-error" role="alert">{actionError}</p>}
  {!preview&&more&&ready&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+20)}>Load more requests</button>}</section>;
 }

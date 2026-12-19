@@ -37,7 +37,9 @@ service cloud.firestore {
    function student(){return active()&&get(userPath()).data.role=='student';}
    function validSubmission(d){
     return student()&&d.keys().hasAll(['studentId','studentName','bookId','bookTitle','status','requestedAt','decidedAt','decidedBy','loanId'])
-     &&d.keys().hasOnly(['studentId','studentName','bookId','bookTitle','status','requestedAt','decidedAt','decidedBy','loanId'])
+     &&d.keys().hasOnly(['studentId','studentName','bookId','bookTitle','status','requestedAt','decidedAt','decidedBy','loanId','notificationState','notificationNextAttemptAt'])
+     &&(!d.keys().hasAny(['notificationState','notificationNextAttemptAt'])
+       ||(d.keys().hasAll(['notificationState','notificationNextAttemptAt'])&&d.notificationState=='queued'&&d.notificationNextAttemptAt==request.time))
      &&d.studentId==request.auth.uid&&d.bookId is string&&d.bookId.size()>0&&id==d.studentId+'_'+d.bookId
      &&d.studentName==get(userPath()).data.name&&d.status=='pending'&&d.requestedAt==request.time
      &&d.decidedAt==null&&d.decidedBy==null&&d.loanId==null

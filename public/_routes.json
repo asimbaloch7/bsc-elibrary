@@ -2,7 +2,8 @@
   "version": 1,
   "include": [
     "/api/admin/delete-account",
-    "/api/admin/reset-records"
+    "/api/admin/reset-records",
+    "/api/notifications/book-request"
   ],
   "exclude": []
 }
