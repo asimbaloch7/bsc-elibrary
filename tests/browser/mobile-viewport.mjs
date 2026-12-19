@@ -59,10 +59,11 @@ try {
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await page.setContent(html,{waitUntil:'load'});
+    assert.equal(await page.locator('.brand strong').textContent(),'BSC Peshawar');
     const layout=await page.evaluate(()=>{
       const viewport=document.documentElement.clientWidth;
       const overflow=document.documentElement.scrollWidth>viewport+1;
-      const selectors=['.navbar-inner','.student-books-stats','.student-loan-card','.student-book-progress select','.request-panel','.request-row .btn','.student-history-card','#admin-table'];
+      const selectors=['.navbar-inner','.brand','.student-books-stats','.student-loan-card','.student-book-progress select','.request-panel','.request-row .btn','.student-history-card','#admin-table'];
       const elements=selectors.map(selector=>{
         const el=document.querySelector(selector),r=el.getBoundingClientRect();
         return {selector,left:r.left,right:r.right,width:r.width,height:r.height};
