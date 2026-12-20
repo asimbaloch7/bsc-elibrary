@@ -15,15 +15,23 @@ export async function onRequestPost(context) {
     const config = notificationConfig(env);
     if (new URL(request.url).origin !== config.origin) throw new ApiError(403, 'Invalid application origin.');
     const record = await authorizeNotification({ config, token, bookId: body?.bookId });
-    const delivery = deliverNotification({ config, record }).catch(() => {
+    const delivery = deliverNotification({ config, record }).catch(error => {
       // Never log credentials, recipient or student details.
-      console.warn('Book request email delivery could not be confirmed.');
+      console.warn('Book request email delivery could not be confirmed.', {
+        status: error instanceof ApiError ? error.status : 500,
+      });
     });
+    // The browser already fires this request without awaiting it in the UI.
+    // Keep the HTTP invocation alive while finishing the delivery rather than
+    // starting the post-response time limit immediately. waitUntil also gives
+    // it a chance to finish if the browser disconnects.
     if (context.waitUntil) context.waitUntil(delivery);
-    else await delivery;
+    await delivery;
     return Response.json({ accepted: true }, { status: 202, headers });
   } catch (error) {
+    const status = error instanceof ApiError ? error.status : 500;
+    if (status >= 500) console.warn('Book request email wake-up unavailable.', { status });
     return Response.json({ error: error instanceof ApiError ? error.message : 'Notification unavailable.' },
-      { status: error instanceof ApiError ? error.status : 500, headers });
+      { status, headers });
   }
 }

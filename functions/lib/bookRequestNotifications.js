@@ -16,6 +16,21 @@ const queued = doc => field(doc, 'notificationState') === 'queued';
 const conflict = result => [409, 412].includes(result.status) ||
   ['FAILED_PRECONDITION', 'ABORTED'].includes(result.data?.error?.status);
 const normalizeEmail = value => value.trim().toLowerCase();
+const providerTimeoutMs = 20000;
+const headerTokenPattern = /^[\x21-\x7e]+$/;
+
+// Only log controlled categories, numeric HTTP/provider codes and timing.
+// Never log the provider body, authorization headers, addresses or titles.
+function logProviderOutcome(state, reason, started, response, data) {
+  const providerCode = data?.errors?.[0]?.code;
+  const details = {
+    state, reason, elapsedMs: Date.now() - started,
+    ...(Number.isInteger(response?.status) ? { httpStatus: response.status } : {}),
+    ...(Number.isSafeInteger(providerCode) ? { providerCode } : {}),
+  };
+  if (state === 'sent') console.info('Book request email provider outcome', details);
+  else console.warn('Book request email provider outcome', details);
+}
 
 export function notificationConfig(env) {
   const unavailable = () => new ApiError(503, 'Book request email delivery is not configured.');
@@ -25,20 +40,24 @@ export function notificationConfig(env) {
     origin = new URL(env.BOOK_REQUEST_APP_ORIGIN);
   } catch { throw unavailable(); }
   const project = env.FIREBASE_ADMIN_PROJECT_ID;
-  const from = env.BOOK_REQUEST_EMAIL_FROM || '';
-  const to = env.BOOK_REQUEST_EMAIL_TO || '';
+  const from = (env.BOOK_REQUEST_EMAIL_FROM || '').trim();
+  const to = (env.BOOK_REQUEST_EMAIL_TO || '').trim();
+  const accountId = (env.CLOUDFLARE_EMAIL_ACCOUNT_ID || '').trim();
+  const emailToken = (env.CLOUDFLARE_EMAIL_API_TOKEN || '').trim();
+  // Dashboard copy/paste can add outer whitespace. Embedded whitespace or
+  // control characters would make the Authorization header invalid before fetch.
+  if (!headerTokenPattern.test(emailToken)) throw unavailable();
   if (!project || account?.project_id !== project || !account.client_email ||
       !account.private_key || !env.FIREBASE_WEB_API_KEY ||
-      !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_EMAIL_ACCOUNT_ID || '') ||
-      !env.CLOUDFLARE_EMAIL_API_TOKEN || !emailPattern.test(from) ||
+      !/^[a-f0-9]{32}$/i.test(accountId) || !emailPattern.test(from) ||
       !emailPattern.test(to) || origin.protocol !== 'https:' ||
       origin.href !== origin.origin + '/') throw unavailable();
   return {
     account, from, to: normalizeEmail(to), origin: origin.origin,
     apiKey: env.FIREBASE_WEB_API_KEY,
     emailUrl: 'https://api.cloudflare.com/client/v4/accounts/' +
-      env.CLOUDFLARE_EMAIL_ACCOUNT_ID + '/email/sending/send',
-    emailToken: env.CLOUDFLARE_EMAIL_API_TOKEN,
+      accountId + '/email/sending/send',
+    emailToken,
     root: 'https://firestore.googleapis.com/v1/projects/' +
       encodeURIComponent(project) + '/databases/(default)/documents',
   };
@@ -57,7 +76,9 @@ async function queryDocuments(ctx, collection, filters, options = {}) {
 }
 
 async function serviceContext(config, fetcher, mintToken) {
-  return { config, fetcher, token: await mintToken(config.account, fetcher) };
+  // Workers' native fetch rejects a custom object as its receiver. Wrap
+  // the function so calls through ctx.fetcher keep the correct receiver.
+  return { config, fetcher: (input, init) => fetcher(input, init), token: await mintToken(config.account, fetcher) };
 }
 
 // Never send to an arbitrary address submitted by a student. Verify that the
@@ -102,8 +123,16 @@ async function finish(ctx, claim, fields) {
 
 async function sendEmail(ctx, doc) {
   const title = (field(doc, 'bookTitle') || 'A library book').replace(/[\r\n]+/g, ' ').slice(0, 250);
+  const started = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), providerTimeoutMs);
+  let response, data;
+  const outcome = (state, reason, messageId = '') => {
+    logProviderOutcome(state, reason, started, response, data);
+    return { state, ...(messageId ? { messageId } : {}) };
+  };
   try {
-    const response = await ctx.fetcher(ctx.config.emailUrl, {
+    response = await ctx.fetcher(ctx.config.emailUrl, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + ctx.config.emailToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -113,26 +142,35 @@ async function sendEmail(ctx, doc) {
         text: 'A student has requested "' + title + '".\n\nReview the request and issue the book if available:\n' +
           ctx.config.origin + '/admin/requests\n\nBSC Peshawar Student Library',
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: controller.signal,
     });
-    const data = await response.json().catch(() => null);
+    // Keep the timeout active while reading the body too. An unreadable
+    // success response might represent a real send: do not retry blindly.
+    try { data = await response.json(); }
+    catch {
+      return outcome('unknown', controller.signal.aborted ? 'timeout' : 'unreadable_response');
+    }
     if (response.ok && data?.success === true) {
       const result = data.result || {};
       const includesRecipient = list => Array.isArray(list) && list.some(address =>
         typeof address === 'string' && normalizeEmail(address) === ctx.config.to);
       if (includesRecipient(result.delivered) || includesRecipient(result.queued)) {
-        return { state: 'sent', messageId: typeof result.message_id === 'string' ? result.message_id.slice(0, 250) : '' };
+        return outcome('sent', 'accepted', typeof result.message_id === 'string' ? result.message_id.slice(0, 250) : '');
       }
       if (includesRecipient(result.permanent_bounces) || includesRecipient(result.suppressed_recipients)) {
-        return { state: 'failed' };
+        return outcome('failed', 'recipient_rejected');
       }
     }
     // Retry only an explicit rejected request. A timeout or ambiguous
     // response may already have sent the email; resending could duplicate it.
-    if (!response.ok && data?.success === false && response.status === 429) return { state: 'retry' };
-    if (!response.ok && data?.success === false && response.status >= 400 && response.status < 500) return { state: 'failed' };
-    return { state: 'unknown' };
-  } catch { return { state: 'unknown' }; }
+    if (!response.ok && data?.success === false && response.status === 429) return outcome('retry', 'rate_limited');
+    if (!response.ok && data?.success === false && response.status >= 400 && response.status < 500) return outcome('failed', 'provider_rejected');
+    return outcome('unknown', 'unexpected_response');
+  } catch {
+    return outcome('unknown', controller.signal.aborted ? 'timeout' : 'fetch_error');
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function processNotification(ctx, doc, now = Date.now()) {

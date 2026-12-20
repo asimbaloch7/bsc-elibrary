@@ -129,10 +129,9 @@ student's name or email. Historical requests without queue fields are not mailed
 
 ### Setup before merging the notification release
 
-1. In Cloudflare **Email Service > Email Sending**, onboard the dedicated
-   sending subdomain `notify.bscpeshawar.online`. Let Cloudflare create the
-   required records for that subdomain. Leave the main site's existing
-   Firebase auth sender, SPF, DKIM, MX, and Pages DNS records untouched.
+1. In Cloudflare **Email Service > Email Sending**, use the already-onboarded
+   sending domain `bscpeshawar.online`. Do not change the working Firebase
+   auth sender, SPF, DKIM, MX, or Pages DNS records.
 2. Under **Email Routing > Destination Addresses**, add the Education
    Secretary's registered library email. Ask the secretary to verify the
    destination via the received Cloudflare verification email. Workers Free
@@ -148,7 +147,7 @@ student's name or email. Historical requests without queue fields are not mailed
    | --- | --- |
    | CLOUDFLARE_EMAIL_ACCOUNT_ID | Cloudflare account ID |
    | CLOUDFLARE_EMAIL_API_TOKEN | Email Sending API token (encrypted secret) |
-   | BOOK_REQUEST_EMAIL_FROM | notifications@notify.bscpeshawar.online |
+   | BOOK_REQUEST_EMAIL_FROM | notifications@bscpeshawar.online |
    | BOOK_REQUEST_EMAIL_TO | Verified email of the active secretary |
    | BOOK_REQUEST_APP_ORIGIN | https://bscpeshawar.online |
 
@@ -174,6 +173,13 @@ unknown delivery state. Accepted means Cloudflare accepted the submission,
 not guaranteed inbox delivery. Explicit rate limits retry up to three total
 attempts. A timeout, ambiguous response, or expired send claim needs manual
 review in Email Sending activity rather than automatic duplicate mailing.
+For immediate-delivery troubleshooting, stream the active production Pages
+deployment's Functions logs before a new test request. The event
+`Book request email provider outcome` reports a controlled reason, HTTP
+status (when available), numeric provider error code (when available) and
+elapsed time. The REST call is bounded to 20 seconds; ambiguous outcomes
+are not automatically retried. The student UI remains non-blocking.
+No logs include raw provider bodies, credentials, addresses or book titles.
 If the secretary changes, verify the new address and update both runtime
 settings. No provider token, recipient address, or student identity is
 exposed in the frontend notification call.
