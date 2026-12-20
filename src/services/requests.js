@@ -1,5 +1,6 @@
 import {collection,doc,query,where,orderBy,limit,onSnapshot,getDocsFromServer,runTransaction,serverTimestamp,setDoc} from 'firebase/firestore';
 import {auth,db} from '../lib/firebase';
+import {notifyBookRequest} from '../lib/bookRequestNotification.js';
 import {createRequestPreflight} from '../lib/requestPreflight.js';
 import {mapDoc} from './users';
 import {FALLBACK_MAX} from '../lib/firestoreErrors.js';
@@ -33,7 +34,8 @@ export async function requestBook(uid,book,student,existing,prepared){
  if(auth.currentUser?.uid!==uid)throw Error('Your library session changed. Sign in again.');
  // Firestore rules still validate the current member, book, pending state and
  // lock atomically; no success is reported until the write is acknowledged.
- await setDoc(ref,{studentId:uid,studentName:student.name,bookId,bookTitle:book.title,status:'pending',requestedAt:serverTimestamp(),decidedAt:null,decidedBy:null,loanId:null});
+ await setDoc(ref,{studentId:uid,studentName:student.name,bookId,bookTitle:book.title,status:'pending',requestedAt:serverTimestamp(),decidedAt:null,decidedBy:null,loanId:null,notificationState:'queued',notificationNextAttemptAt:serverTimestamp()});
+ void notifyBookRequest(auth,uid,bookId);
 }
 export function subscribeRequests(next,error,{uid=null,size=30}={}){
  const scope=query(collection(db,'bookRequests'),uid?where('studentId','==',uid):where('status','==','pending'));

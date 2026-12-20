@@ -103,6 +103,25 @@ test('book detail query follows direct issue and return without revealing anothe
  assert.equal((await assertSucceeds(getDocs(active(member)))).empty,true);
 });
 
+test('book requests may queue an email but clients cannot forge delivery or alter its state',async()=>{
+ const student=user('legacy'),staff=user('sec'),request=doc(student,'bookRequests','legacy_b');
+ const base=()=>({studentId:'legacy',studentName:'legacy',bookId:'b',bookTitle:'Book',status:'pending',requestedAt:serverTimestamp(),decidedAt:null,decidedBy:null,loanId:null});
+ const queue=()=>({notificationState:'queued',notificationNextAttemptAt:serverTimestamp()});
+ await assertFails(setDoc(request,{...base(),notificationState:'queued'}));
+ await assertFails(setDoc(request,{...base(),...queue(),notificationState:'sent'}));
+ await assertFails(setDoc(request,{...base(),...queue(),notificationNextAttemptAt:Timestamp.fromMillis(1000)}));
+ await assertFails(setDoc(request,{...base(),...queue(),notificationAttempts:1}));
+ // Old clients remain compatible until the production release is deployed.
+ await assertSucceeds(setDoc(request,base()));
+ await assertSucceeds(updateDoc(request,{status:'cancelled',decidedAt:serverTimestamp(),decidedBy:'legacy'}));
+ await assertSucceeds(setDoc(request,{...base(),...queue()}));
+ await assertFails(updateDoc(request,{notificationState:'sent'}));
+ await assertFails(updateDoc(doc(staff,'bookRequests','legacy_b'),{notificationState:'sent'}));
+ await assertFails(updateDoc(request,{status:'cancelled',decidedAt:serverTimestamp(),decidedBy:'legacy',notificationState:'sent'}));
+ await assertSucceeds(updateDoc(doc(staff,'bookRequests','legacy_b'),{status:'declined',decidedAt:serverTimestamp(),decidedBy:'sec'}));
+ assert.equal((await getDoc(request)).data().notificationState,'queued');
+});
+
 test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
  const {resetRecords}=await import('../../functions/lib/recordReset.js');
  await env.clearFirestore();

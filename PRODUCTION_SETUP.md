@@ -116,3 +116,68 @@ Configure the actual From domain in Firebase Authentication > Templates, not in 
 Before sending real test emails, confirm the template action URL uses a working Firebase-hosted handler. The main domain is on Cloudflare Pages; it must not receive Firebase action links unless the reserved handler path is correctly served there. If custom sender setup also changes the action URL, use **Customize action URL** to set `https://auth.bscpeshawar.online/__/auth/action` once HTTPS and the Firebase handler are working; keep or restore the existing Firebase-hosted action URL if that is not ready. This setting affects authentication email templates. Test both email verification and password reset with a disposable account. Do not change `VITE_FIREBASE_AUTH_DOMAIN`, approval gates, or security rules for the sender change. No separate SMTP provider or mail-server credentials are required for Firebase's built-in custom-domain feature.
 
 Official instructions: https://firebase.google.com/docs/auth/email-custom-domain and https://firebase.google.com/docs/auth/custom-email-handler.
+
+## New book request email alerts (Education Secretary)
+
+The notification is queued in the same Firestore write as a new request. The
+student's successful request does not wait for email delivery. The Pages API
+wakes the outbox immediately; the existing separate Worker checks the bounded
+queue every five minutes for missed browser triggers and rate-limit retries.
+Only a configured, currently active secretary receives emails. The message
+contains the title and a link to the authenticated request dashboard, not a
+student's name or email. Historical requests without queue fields are not mailed.
+
+### Setup before merging the notification release
+
+1. In Cloudflare **Email Service > Email Sending**, onboard the dedicated
+   sending subdomain `notify.bscpeshawar.online`. Let Cloudflare create the
+   required records for that subdomain. Leave the main site's existing
+   Firebase auth sender, SPF, DKIM, MX, and Pages DNS records untouched.
+2. Under **Email Routing > Destination Addresses**, add the Education
+   Secretary's registered library email. Ask the secretary to verify the
+   destination via the received Cloudflare verification email. Workers Free
+   can send to verified destination addresses; confirm Email Sending is
+   enabled on the account and the quota is sufficient before relying on it.
+3. Create an account-scoped Cloudflare API token with **Email Sending: Edit**
+   for the relevant account only. Keep it secret.
+4. Set the following runtime variables/secrets in the production **Pages**
+   project and the existing **Worker** project (the latter runs the cron).
+   Do not prefix these with VITE_. Keep existing Firebase runtime secrets.
+
+   | Runtime binding | Value |
+   | --- | --- |
+   | CLOUDFLARE_EMAIL_ACCOUNT_ID | Cloudflare account ID |
+   | CLOUDFLARE_EMAIL_API_TOKEN | Email Sending API token (encrypted secret) |
+   | BOOK_REQUEST_EMAIL_FROM | notifications@notify.bscpeshawar.online |
+   | BOOK_REQUEST_EMAIL_TO | Verified email of the active secretary |
+   | BOOK_REQUEST_APP_ORIGIN | https://bscpeshawar.online |
+
+   Both projects need FIREBASE_ADMIN_PROJECT_ID, FIREBASE_WEB_API_KEY and
+   FIREBASE_SERVICE_ACCOUNT_JSON, with the existing Firestore read/write
+   permission. For previews, use separate test Firebase and email settings.
+5. After CI passes, deploy the additive rules and indexes from the reviewed
+   feature branch before deploying its frontend:
+   `firebase deploy --only firestore:rules,firestore:indexes --project bsc-library-d2786`.
+   Confirm the new bookRequests index is enabled. Old clients may still
+   submit requests without notification fields during the transition.
+6. Merge and confirm both production deployments. In the Worker settings,
+   verify the cron trigger `*/5 * * * *` is active; the Pages project remains
+   the site's main host. Do not change DNS to make cron work.
+7. With the secretary's consent, submit a new request using an approved test
+   student and a disposable test title. Confirm the request appears on the
+   dashboard and the email arrives, and test the dashboard link. Cancel the
+   request after testing; no existing book records need to be changed.
+   Check Email Sending activity for final delivery and Worker logs for errors.
+
+The staff request dashboard shows queued, sending, accepted, failed, or
+unknown delivery state. Accepted means Cloudflare accepted the submission,
+not guaranteed inbox delivery. Explicit rate limits retry up to three total
+attempts. A timeout, ambiguous response, or expired send claim needs manual
+review in Email Sending activity rather than automatic duplicate mailing.
+If the secretary changes, verify the new address and update both runtime
+settings. No provider token, recipient address, or student identity is
+exposed in the frontend notification call.
+
+Official instructions:
+https://developers.cloudflare.com/email-service/get-started/send-emails/
+https://developers.cloudflare.com/email-service/api/send-emails/rest-api/
