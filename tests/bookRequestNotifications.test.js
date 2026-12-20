@@ -29,13 +29,16 @@ const fixture = ({ state = 'queued', status = 'pending', recipientRole = 'secret
     },
   };
   const emails = [], queries = [];
-  const fetcher = async (url, init) => {
+  // Unlike Node's fetch, Workers' native fetch rejects a custom receiver.
+  // Use a regular function to exercise the actual invocation semantics.
+  const fetcher = async function (url, init) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
     if (url.includes('identitytoolkit')) return ok({ users: [{ localId: 'student', emailVerified: verified }] });
     if (url === config.emailUrl) {
       assert.equal(init.headers.Authorization, 'Bearer test-token');
       emails.push(JSON.parse(init.body));
       afterSend?.(record, () => { record.updateTime = 'v' + ++version; });
-      return provider();
+      return provider(init);
     }
     if (url.endsWith('/users/student')) return ok({ fields: { role: s(actor), status: s('active') } });
     if (url.endsWith(':runQuery')) {
@@ -73,6 +76,22 @@ test('notification configuration requires a secure origin and correct project', 
   }
 });
 
+test('configuration trims pasted values and rejects malformed authorization headers', () => {
+  const pasted = notificationConfig({
+    ...env, CLOUDFLARE_EMAIL_API_TOKEN: '  test-token\r\n',
+    CLOUDFLARE_EMAIL_ACCOUNT_ID: ' ' + env.CLOUDFLARE_EMAIL_ACCOUNT_ID + '\n',
+    BOOK_REQUEST_EMAIL_TO: ' SECRETARY@example.test ',
+    BOOK_REQUEST_EMAIL_FROM: ' ' + env.BOOK_REQUEST_EMAIL_FROM + ' ',
+  });
+  assert.equal(pasted.emailToken, config.emailToken);
+  assert.equal(pasted.emailUrl, config.emailUrl);
+  assert.equal(pasted.from, config.from);
+  assert.equal(pasted.to, config.to);
+  for (const token of ['test\n-token', 'test\u0016token', 'Bearer test-token', '  ']) {
+    assert.throws(() => notificationConfig({ ...env, CLOUDFLARE_EMAIL_API_TOKEN: token }), { status: 503 });
+  }
+});
+
 test('authorized wake-up only reads the signed-in student’s own record', async () => {
   const f = fixture();
   assert.equal((await authorizeNotification({ config, token: 'student-token', bookId: 'book', fetcher: f.fetcher })).fields.bookId.stringValue, 'book');
@@ -93,6 +112,13 @@ test('concurrent delivery and repeated triggers send one private, actionable ema
   assert.doesNotMatch(f.emails[0].text, /private student name|student-token/);
   assert.equal(f.record.fields.notificationState.stringValue, 'sent');
   assert.equal(f.record.fields.notificationMessageId.stringValue, 'message-1');
+});
+
+test('Pages native fetch is not invoked with the notification context as its receiver', async () => {
+  const f = fixture();
+  await f.deliver();
+  assert.equal(f.emails.length, 1, 'provider request must not throw Illegal invocation');
+  assert.equal(f.record.fields.notificationState.stringValue, 'sent');
 });
 
 test('a misconfigured or suspended secretary gets no email and the request remains queued', async () => {
@@ -134,6 +160,65 @@ test('ambiguous delivery and abandoned claims require review rather than duplica
   await abandoned.drain();
   assert.equal(abandoned.record.fields.notificationState.stringValue, 'unknown');
   assert.equal(abandoned.emails.length, 0);
+});
+
+test('provider diagnostics distinguish rejection, transport failure and invalid responses without private data', async t => {
+  const logs = [];
+  t.mock.method(console, 'warn', (...args) => logs.push(args));
+  const scenarios = [
+    {
+      provider: () => Response.json({ success: false, errors: [{ code: 10001, message: 'private student name ' + config.emailToken }] }, { status: 400 }),
+      state: 'failed', reason: 'provider_rejected', httpStatus: 400, providerCode: 10001,
+    },
+    {
+      provider: () => { throw new Error('secret ' + config.emailToken + ' ' + config.to); },
+      state: 'unknown', reason: 'fetch_error',
+    },
+    {
+      provider: () => new Response('<html>an upstream failure</html>', { status: 502 }),
+      state: 'unknown', reason: 'unreadable_response', httpStatus: 502,
+    },
+  ];
+  for (const { provider, state, reason, httpStatus, providerCode } of scenarios) {
+    const f = fixture({ provider });
+    await f.deliver();
+    assert.equal(f.record.fields.notificationState.stringValue, state);
+    const [message, details] = logs.pop();
+    assert.equal(message, 'Book request email provider outcome');
+    assert.equal(details.state, state);
+    assert.equal(details.reason, reason);
+    assert.equal(details.httpStatus, httpStatus);
+    assert.equal(details.providerCode, providerCode);
+    assert.ok(details.elapsedMs >= 0);
+    assert.doesNotMatch(JSON.stringify(details), /private student name|test-token|secretary@example|upstream failure/);
+    await f.drain();
+    assert.equal(f.emails.length, 1);
+  }
+});
+
+test('email timeout aborts a stalled provider and does not resend ambiguous deliveries', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const logs = [];
+  t.mock.method(console, 'warn', (...args) => logs.push(args));
+  let begin;
+  const started = new Promise(resolve => { begin = resolve; });
+  const f = fixture({
+    provider: ({ signal }) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      begin(signal);
+    }),
+  });
+  const delivery = f.deliver();
+  const signal = await started;
+  t.mock.timers.tick(10000);
+  assert.equal(signal.aborted, false, 'allow more than the former ten seconds');
+  t.mock.timers.tick(10000);
+  assert.equal(signal.aborted, true);
+  await delivery;
+  assert.equal(f.record.fields.notificationState.stringValue, 'unknown');
+  assert.equal(logs[0][1].reason, 'timeout');
+  await f.drain();
+  assert.equal(f.emails.length, 1);
 });
 
 test('recipient bounce and explicit permission failure are not marked accepted', async () => {
