@@ -130,48 +130,6 @@ test('book requests may queue an email but clients cannot forge delivery or alte
  assert.equal((await getDoc(request)).data().notificationState,'queued');
 });
 
-test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
- const {resetRecords}=await import('../../functions/lib/recordReset.js');
- await env.clearFirestore();
- const project='demo-bsc-membership';
- const host=process.env.FIRESTORE_EMULATOR_HOST;
- const envBindings={FIREBASE_ADMIN_PROJECT_ID:project,FIREBASE_WEB_API_KEY:'emulator',FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:project,client_email:'emulator@example.test',private_key:'emulator'})};
- const fetcher=async(url,init)=>{
-  if(url.includes('identitytoolkit.googleapis.com'))return Response.json({users:[{localId:'admin',emailVerified:true}]});
-  // The emulator's privileged owner credential is intentionally confined to
-  // this demo test; production still uses verified ID and OAuth tokens.
-  return fetch(url.replace('https://firestore.googleapis.com','http://'+host),{...init,headers:{...init.headers,Authorization:'Bearer owner'},signal:AbortSignal.timeout(15000)});
- };
- const args={env:envBindings,token:'emulator',fetcher,mintToken:async()=>'owner',body:{scope:'all',confirmation:'RESET'}};
- await env.withSecurityRulesDisabled(async ctx=>{
-  const db=ctx.firestore();
-  await Promise.all([
-   setDoc(doc(db,'users','admin'),profile('admin','admin','active')),
-   setDoc(doc(db,'users','s'),profile('s','student','active')),
-   setDoc(doc(db,'books','b'),{title:'Book',author:'Author',category:'History',totalCopies:2,availableCopies:1}),
-   setDoc(doc(db,'borrowRecords','old'),{studentId:'s',bookId:'b',status:'returned',returnDate:Timestamp.fromMillis(1000)}),
-   setDoc(doc(db,'borrowRecords','open'),{studentId:'s',bookId:'b',status:'borrowed'}),
-   setDoc(doc(db,'bookRequests','s_b'),{studentId:'s',bookId:'b',status:'issued'}),
-   setDoc(doc(db,'loanLocks','s_b'),{studentId:'s',bookId:'b',recordId:'open'})
-  ]);
-  await assert.rejects(resetRecords(args),{status:409});
-  const original=await getDocs(collection(db,'borrowRecords'));if(original.size!==2)throw Error('blocked reset deleted records');
-  await resetRecords({...args,body:{scope:'reading',confirmation:'RESET'}});
-  const setting=doc(db,'settings','recordHistory');
-  const reading=await getDoc(setting);if(!reading.data()?.readingResetAt)throw Error('reading reset time missing');
-  if((await getDocs(collection(db,'borrowRecords'))).size!==2)throw Error('reading reset deleted loans');
-  // Resolve the outstanding test loan and keep stock consistent, then reset.
-  await updateDoc(doc(db,'borrowRecords','open'),{status:'returned',returnDate:serverTimestamp()});
-  await updateDoc(doc(db,'books','b'),{availableCopies:2});
-  const result=await resetRecords(args);
-  if(result.loans!==2||result.requests!==1||result.locks!==1)throw Error('incorrect reset counts');
-  for(const collectionName of ['borrowRecords','bookRequests','loanLocks'])if(!(await getDocs(collection(db,collectionName))).empty)throw Error('reset was incomplete');
-  const book=await getDoc(doc(db,'books','b'));if(book.data()?.totalCopies!==2||book.data()?.availableCopies!==2)throw Error('reset changed inventory');
-  if(!(await getDoc(doc(db,'users','s'))).exists())throw Error('reset deleted member');
-  if(!(await getDoc(setting)).data()?.allResetAt)throw Error('full reset timestamp missing');
- });
-});
-
 test('book identity locks enforce atomic creation, normalized titles, ISBN and access',async()=>{
  const db=user('sec'),other=user('admin');
  const [titleKey,isbnKey]=await bookIdentityKeys(catalogBook);
@@ -215,4 +173,46 @@ test('two staff batches racing for one identity cannot both create a book',async
  const db=user('sec');
  const snapshots=await Promise.all(['race-one','race-two'].map(id=>getDoc(doc(db,'books',id))));
  assert.equal(snapshots.filter(s=>s.exists()).length,1);
+});
+
+test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
+ const {resetRecords}=await import('../../functions/lib/recordReset.js');
+ await env.clearFirestore();
+ const project='demo-bsc-membership';
+ const host=process.env.FIRESTORE_EMULATOR_HOST;
+ const envBindings={FIREBASE_ADMIN_PROJECT_ID:project,FIREBASE_WEB_API_KEY:'emulator',FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:project,client_email:'emulator@example.test',private_key:'emulator'})};
+ const fetcher=async(url,init)=>{
+  if(url.includes('identitytoolkit.googleapis.com'))return Response.json({users:[{localId:'admin',emailVerified:true}]});
+  // The emulator's privileged owner credential is intentionally confined to
+  // this demo test; production still uses verified ID and OAuth tokens.
+  return fetch(url.replace('https://firestore.googleapis.com','http://'+host),{...init,headers:{...init.headers,Authorization:'Bearer owner'},signal:AbortSignal.timeout(15000)});
+ };
+ const args={env:envBindings,token:'emulator',fetcher,mintToken:async()=>'owner',body:{scope:'all',confirmation:'RESET'}};
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await Promise.all([
+   setDoc(doc(db,'users','admin'),profile('admin','admin','active')),
+   setDoc(doc(db,'users','s'),profile('s','student','active')),
+   setDoc(doc(db,'books','b'),{title:'Book',author:'Author',category:'History',totalCopies:2,availableCopies:1}),
+   setDoc(doc(db,'borrowRecords','old'),{studentId:'s',bookId:'b',status:'returned',returnDate:Timestamp.fromMillis(1000)}),
+   setDoc(doc(db,'borrowRecords','open'),{studentId:'s',bookId:'b',status:'borrowed'}),
+   setDoc(doc(db,'bookRequests','s_b'),{studentId:'s',bookId:'b',status:'issued'}),
+   setDoc(doc(db,'loanLocks','s_b'),{studentId:'s',bookId:'b',recordId:'open'})
+  ]);
+  await assert.rejects(resetRecords(args),{status:409});
+  const original=await getDocs(collection(db,'borrowRecords'));if(original.size!==2)throw Error('blocked reset deleted records');
+  await resetRecords({...args,body:{scope:'reading',confirmation:'RESET'}});
+  const setting=doc(db,'settings','recordHistory');
+  const reading=await getDoc(setting);if(!reading.data()?.readingResetAt)throw Error('reading reset time missing');
+  if((await getDocs(collection(db,'borrowRecords'))).size!==2)throw Error('reading reset deleted loans');
+  // Resolve the outstanding test loan and keep stock consistent, then reset.
+  await updateDoc(doc(db,'borrowRecords','open'),{status:'returned',returnDate:serverTimestamp()});
+  await updateDoc(doc(db,'books','b'),{availableCopies:2});
+  const result=await resetRecords(args);
+  if(result.loans!==2||result.requests!==1||result.locks!==1)throw Error('incorrect reset counts');
+  for(const collectionName of ['borrowRecords','bookRequests','loanLocks'])if(!(await getDocs(collection(db,collectionName))).empty)throw Error('reset was incomplete');
+  const book=await getDoc(doc(db,'books','b'));if(book.data()?.totalCopies!==2||book.data()?.availableCopies!==2)throw Error('reset changed inventory');
+  if(!(await getDoc(doc(db,'users','s'))).exists())throw Error('reset deleted member');
+  if(!(await getDoc(setting)).data()?.allResetAt)throw Error('full reset timestamp missing');
+ });
 });
