@@ -187,3 +187,28 @@ exposed in the frontend notification call.
 Official instructions:
 https://developers.cloudflare.com/email-service/get-started/send-emails/
 https://developers.cloudflare.com/email-service/api/send-emails/rest-api/
+
+## Duplicate-book prevention
+
+Every new title reserves a normalized title/author identity and an optional
+ISBN identity in `bookIdentityLocks`, in the same Firestore transaction as
+the book and its cover. ISBN-10 and equivalent ISBN-13 are treated as one
+identity. New ISBNs must have a valid checksum; leave ISBN blank if unknown.
+Additional physical copies should be recorded by editing the existing book's
+total copies. Archived books keep their identity and should be restored.
+
+The app also checks an authoritative catalog snapshot on creation and identity
+changes to catch older titles without locks. It does not modify legacy records
+automatically. In an existing duplicate pair, review borrow/request history and
+actual stock before archiving any title; archive only when all its copies have
+been returned. Do not delete or automatically combine historical documents.
+
+After both CI gates pass, deploy the rules from the reviewed branch:
+`firebase deploy --only firestore:rules --project bsc-library-d2786`.
+Then merge/deploy the Pages frontend immediately. Because these rules require
+new identity locks, old clients cannot create books during the transition;
+schedule the change during a quiet period and refresh active staff sessions.
+No new indexes, environment variables, or Worker changes are required.
+Verify with a temporary title, a repeated submission, a case/spacing variant,
+and an ISBN variant. Confirm only one record exists, then archive the test
+title. Existing loan and request records are unaffected.

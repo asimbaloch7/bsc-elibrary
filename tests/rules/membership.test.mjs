@@ -3,11 +3,19 @@ import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
 import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,writeBatch} from 'firebase/firestore';
+import {bookIdentityKeys} from '../../src/lib/bookIdentity.js';
 let env;
 const user=(id,verified=true)=>env.authenticatedContext(id,{email:id+'@example.test',email_verified:verified}).firestore();
 const profile=(id,role,status)=>({name:id,email:id+'@example.test',role,...(status===undefined?{}:{status})});
 const signup=(id,status='pending',role='student')=>({...profile(id,role,status),createdAt:serverTimestamp()});
 const approve=(db,id,actor)=>updateDoc(doc(db,'users',id),{status:'active',approvedBy:actor,approvedAt:serverTimestamp()});
+const catalogBook={title:'Catalog test',author:'Test author',isbn:'9780306406157',category:'History',totalCopies:1,availableCopies:1,archived:false};
+async function createLockedBook(db,id,book){
+ const batch=writeBatch(db);
+ for(const key of await bookIdentityKeys(book))batch.set(doc(db,'bookIdentityLocks',key),{bookId:id});
+ batch.set(doc(db,'books',id),book);
+ return batch.commit();
+}
 before(async()=>{
  if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Firestore emulator required; never run against production.');
  env=await initializeTestEnvironment({projectId:'demo-bsc-membership',firestore:{rules:readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8')}});
@@ -85,7 +93,7 @@ test('book detail query follows direct issue and return without revealing anothe
  const member=user('legacy'),staff=user('sec'),other=user('s');
  const bookId='ui-title',recordId='ui-direct-loan';
  const active=db=>query(collection(db,'borrowRecords'),where('studentId','==','legacy'),where('bookId','==',bookId),where('status','==','borrowed'),limit(1));
- await assertSucceeds(setDoc(doc(staff,'books',bookId),{title:'UI test',author:'Test',category:'History',totalCopies:1,availableCopies:1}));
+ await assertSucceeds(createLockedBook(staff,bookId,{title:'UI test',author:'Test',category:'History',totalCopies:1,availableCopies:1}));
  assert.equal((await assertSucceeds(getDocs(active(member)))).empty,true);
  const issue=writeBatch(staff);
  issue.update(doc(staff,'books',bookId),{availableCopies:0});
@@ -162,4 +170,49 @@ test('secure reset commits atomically in an isolated Firestore emulator and pres
   if(!(await getDoc(doc(db,'users','s'))).exists())throw Error('reset deleted member');
   if(!(await getDoc(setting)).data()?.allResetAt)throw Error('full reset timestamp missing');
  });
+});
+
+test('book identity locks enforce atomic creation, normalized titles, ISBN and access',async()=>{
+ const db=user('sec'),other=user('admin');
+ const [titleKey,isbnKey]=await bookIdentityKeys(catalogBook);
+ await assertFails(setDoc(doc(db,'books','missing-lock'),catalogBook));
+ await assertFails(setDoc(doc(db,'bookIdentityLocks',titleKey),{bookId:'missing-lock'}));
+ await assertFails(createLockedBook(user('legacy'),'student-book',catalogBook));
+ await assertSucceeds(createLockedBook(db,'unique-book',catalogBook));
+ await assertSucceeds(getDoc(doc(db,'bookIdentityLocks',titleKey)));
+ await assertFails(getDoc(doc(user('legacy'),'bookIdentityLocks',titleKey)));
+ await assertFails(setDoc(doc(other,'bookIdentityLocks',titleKey),{bookId:'forged'}));
+ await assertFails(createLockedBook(other,'same-title',{...catalogBook,title:'  CATALOG   TEST ',author:'TEST AUTHOR',isbn:''}));
+ await assertFails(createLockedBook(other,'same-isbn',{...catalogBook,title:'Another title',isbn:'0-306-40615-2'}));
+ assert.equal((await getDoc(doc(db,'books','same-title'))).exists(),false);
+ assert.equal((await getDoc(doc(db,'books','same-isbn'))).exists(),false);
+ await assertFails(createLockedBook(db,'invalid-stock',{...catalogBook,title:'Invalid stock',isbn:'',totalCopies:0,availableCopies:0}));
+ await assertFails(createLockedBook(db,'invalid-isbn',{...catalogBook,title:'Invalid ISBN',isbn:'9780306406158'}));
+ await assertFails(createLockedBook(db,'blank-title',{...catalogBook,title:'    ',isbn:''}));
+ await assertFails(createLockedBook(db,'bad-stock',{...catalogBook,title:'Bad available count',isbn:'',availableCopies:0}));
+ // Changing metadata/copy counts must not release the identity keys.
+ await assertSucceeds(updateDoc(doc(db,'books','unique-book'),{description:'Updated',totalCopies:2,availableCopies:2}));
+ await assertFails(updateDoc(doc(db,'books','unique-book'),{title:'Renamed'}));
+ await assertSucceeds(updateDoc(doc(db,'books','unique-book'),{archived:true}));
+ await assertFails(createLockedBook(other,'archived-duplicate',catalogBook));
+ await assertSucceeds(updateDoc(doc(db,'books','unique-book'),{archived:false}));
+ const renamed={...catalogBook,title:'Renamed'};
+ const [newTitle]=await bookIdentityKeys(renamed);
+ const batch=writeBatch(db);
+ batch.update(doc(db,'books','unique-book'),{title:renamed.title});
+ batch.delete(doc(db,'bookIdentityLocks',titleKey));
+ batch.set(doc(db,'bookIdentityLocks',newTitle),{bookId:'unique-book'});
+ await assertSucceeds(batch.commit());
+ assert.equal((await getDoc(doc(db,'bookIdentityLocks',isbnKey))).data().bookId,'unique-book');
+ assert.equal((await getDoc(doc(db,'bookIdentityLocks',titleKey))).exists(),false);
+ await assertSucceeds(createLockedBook(other,'old-title-reused',{...catalogBook,isbn:''}));
+});
+
+test('two staff batches racing for one identity cannot both create a book',async()=>{
+ const book={...catalogBook,title:'Concurrent creation',isbn:''};
+ const results=await Promise.allSettled([createLockedBook(user('sec'),'race-one',book),createLockedBook(user('admin'),'race-two',book)]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ const db=user('sec');
+ const snapshots=await Promise.all(['race-one','race-two'].map(id=>getDoc(doc(db,'books',id))));
+ assert.equal(snapshots.filter(s=>s.exists()).length,1);
 });
