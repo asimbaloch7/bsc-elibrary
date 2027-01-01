@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
@@ -6,9 +6,11 @@ import { useToast } from '../context/ToastContext';
 import { compressCover } from '../lib/covers';
 import {useBookCover} from '../components/useBookCover';
 import {useCategories} from '../context/CategoriesContext';
-import {useCatalogPeek} from '../context/BooksContext';
+import {useCatalogPeek,useLibraryBooks} from '../context/BooksContext';
 import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
+import {findBookDuplicate,sameBookIdentity,DuplicateBookError} from '../lib/bookIdentity.js';
+import {validateBookInput} from '../lib/bookEditing.js';
 
 const emptyForm = {
   title: '',
@@ -33,6 +35,11 @@ export function AdminBookForm() {
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(isEdit);
   const [busy, setBusy] = useState(false);
+  const submission = useRef(false);
+  const [saveError,setSaveError]=useState('');
+  const {books:catalog}=useLibraryBooks(true);
+  const duplicate=(!isEdit||(existing&&!sameBookIdentity(form,existing)))
+    ? findBookDuplicate(catalog,form,bookId) : null;
 
   useEffect(() => {
     setFile(null);setProgress(0);setExisting(null);setForm(emptyForm);setLoading(isEdit);
@@ -63,52 +70,53 @@ export function AdminBookForm() {
   }, [bookId, isEdit, navigate, toast,peekCatalog]);
 
   function update(field) {
-    return (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+    return (event) => {
+      setSaveError('');
+      setForm((current) => ({ ...current, [field]: event.target.value }));
+    };
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!isEdit && !file) {
-      toast.error('Please add a cover image.');
-      return;
-    }
-
+    // React state alone can allow two submit events before a render.
+    if (submission.current) return;
+    submission.current = true;
     setBusy(true);
+    setSaveError('');
+    let saved = false;
     try {
-      let coverImageUrl = existing?.coverImageUrl || '';
-      let coverImagePublicId = existing?.coverImagePublicId || '';
+      if (!ready) throw Error('Categories are not ready. Try again.');
+      validateBookInput({...form,category:activeValue(form.category)},{creating:!isEdit,original:existing});
+      if (duplicate) throw new DuplicateBookError(duplicate);
+      if (!isEdit && !file) throw Error('Please add a cover image.');
 
+      let coverImageUrl = existing?.coverImageUrl || '';
       if (file) {
         setProgress(20);
         coverImageUrl = await compressCover(file);
-        coverImagePublicId = '';
         setProgress(80);
       }
 
-      if(!ready)throw Error('Categories are not ready. Try again.');
       const payload = {
         ...form,
         category:activeValue(form.category),
-        totalCopies: Number(form.totalCopies),
         coverImageUrl,
-        coverImagePublicId,
         coverChanged:Boolean(file),
       };
-
-      if (isEdit) {
-        await updateBook(bookId, payload, existing);
-        toast.success('Book updated.');
-      } else {
-        const id = await createBook(payload);
-        toast.success('Book added to the catalog.');
-        navigate(`/books/${id}`);
-        return;
-      }
-      navigate(`/books/${bookId}`);
+      const id = isEdit ? bookId : await createBook(payload);
+      if (isEdit) await updateBook(bookId, payload, existing);
+      saved = true;
+      toast.success(isEdit ? 'Book updated.' : 'Book added to the catalog.');
+      navigate(`/books/${id}`);
     } catch (error) {
+      setSaveError(error.message);
       toast.error(error.message);
     } finally {
-      setBusy(false);
+      // Keep the successful submission locked until navigation unmounts the form.
+      if (!saved) {
+        submission.current = false;
+        setBusy(false);
+      }
       setProgress(0);
     }
   }
@@ -134,22 +142,22 @@ export function AdminBookForm() {
         <ImageUpload
           file={file}
           previewUrl={previewCover}
-          onFileChange={setFile}
+          onFileChange={value=>{setSaveError('');setFile(value);}}
           progress={progress}
           disabled={busy}
         />
 
         <label>
           Title
-          <input required maxLength={250} value={form.title} onChange={update('title')} />
+          <input disabled={busy} required maxLength={250} value={form.title} onChange={update('title')} />
         </label>
         <label>
           Author
-          <input required maxLength={200} value={form.author} onChange={update('author')} />
+          <input disabled={busy} required maxLength={200} value={form.author} onChange={update('author')} />
         </label>
         <label>
-          ISBN
-          <input value={form.isbn} onChange={update('isbn')} />
+          ISBN (optional)
+          <input disabled={busy} maxLength={32} value={form.isbn} onChange={update('isbn')} />
         </label>
         <label>
           Category
@@ -164,6 +172,7 @@ export function AdminBookForm() {
         <label>
           Total copies
           <input
+            disabled={busy}
             type="number"
             min={isEdit?0:1}
             max={10000}
@@ -175,14 +184,21 @@ export function AdminBookForm() {
         </label>
         <label className="full">
           Description
-          <textarea rows={5} maxLength={10000} value={form.description} onChange={update('description')} />
+          <textarea disabled={busy} rows={5} maxLength={10000} value={form.description} onChange={update('description')} />
         </label>
 
+        {duplicate && <div className="full banner banner-error" role="alert">
+          <p>{new DuplicateBookError(duplicate).message}</p>
+          <Link to={duplicate.archived?'/admin/books':`/admin/books/${duplicate.id}/edit`}>
+            {duplicate.archived?'View archived books':'Edit existing book'}
+          </Link>
+        </div>}
+        {saveError&&!duplicate&&<p className="full banner banner-error" role="alert">{saveError}</p>}
         <div className="form-actions full">
           <Link to="/admin/books" className="btn btn-ghost">
             Cancel
           </Link>
-          <button type="submit" className="btn btn-primary" disabled={busy||!ready}>
+          <button type="submit" className="btn btn-primary" disabled={busy||!ready||Boolean(duplicate)}>
             {busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add book'}
           </button>
         </div>
