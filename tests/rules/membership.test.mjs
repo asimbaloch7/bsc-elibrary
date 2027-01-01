@@ -196,8 +196,9 @@ test('staff can save a complete book and cover transaction with and without ISBN
   });
  }
  const titles=[
-  {title:'Dünya ve kültür',author:'Ömer Ünal',isbn:'',category:'History',description:'Non-ASCII title and author.'},
-  {title:'Catalog transaction with ISBN',author:'Test author',isbn:'0-8044-2957-X',category:'History',description:'A complete book with cover.'}
+  {title:'The Collected Works of Ömer Ünal',author:'Ömer Ünal',isbn:'',category:'History',description:'Non-ASCII title and author.'},
+  {title:'İstanbul and Şanlıurfa',author:'Çiğdem Öztürk',isbn:'0-8044-2957-X',category:'History',description:'A complete book with cover.'},
+  {title:'ÉTUDES sur la littérature',author:'ÁLVARO ÑÚÑEZ',isbn:'',category:'History',description:'Western accented uppercase letters.'}
  ];
  for(const [i,metadata] of titles.entries()){
   const id='full-save-'+i;
@@ -205,7 +206,7 @@ test('staff can save a complete book and cover transaction with and without ISBN
   const book=await getDoc(doc(db,'books',id));
   assert.equal(book.data().coverVersion,'test-cover-version');
   assert.equal((await getDoc(doc(db,'bookCovers',id))).data().data.length,cover.length);
-  await assert.rejects(save(user('admin'),'duplicate-full-'+i,metadata),/already in the catalog/);
+  await assert.rejects(save(user('admin'),'duplicate-full-'+i,{...metadata,title:metadata.title.toLowerCase(),author:metadata.author.toLowerCase()}),/already in the catalog/);
   assert.equal((await getDoc(doc(db,'books','duplicate-full-'+i))).exists(),false);
  }
  await assertFails(save(user('legacy'),'student-full-save',{...titles[0],title:'Student forbidden'}));

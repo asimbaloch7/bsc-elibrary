@@ -32,7 +32,16 @@ service cloud.firestore {
   // additionally checks legacy records that were created before these locks.
   function bookPath(id){return /databases/$(database)/documents/books/$(id);}
   function identityPath(key){return /databases/$(database)/documents/bookIdentityLocks/$(key);}
-  function normalized(s){return s.replace('[ \\t\\r\\n\\f]+',' ').trim().lower();}
+  // Rules' lower() only folds ASCII; JavaScript's toLowerCase folds Unicode.
+  // Match the browser's existing keys for Kurdish/Turkish and Latin alphabets,
+  // and preserve the original display title/author in the book document.
+  function regionalLower(s){return s.replace('Ç','ç').replace('Ğ','ğ').replace('İ','i̇').replace('Ö','ö').replace('Ş','ş').replace('Ü','ü').replace('Â','â').replace('Ê','ê').replace('Î','î').replace('Û','û').replace('ẞ','ß');}
+  function westernLower(s){return s.replace('À','à').replace('Á','á').replace('Ã','ã').replace('Ä','ä').replace('Å','å').replace('Æ','æ').replace('È','è').replace('É','é').replace('Ë','ë').replace('Ì','ì').replace('Í','í').replace('Ï','ï').replace('Ð','ð').replace('Ñ','ñ').replace('Ò','ò').replace('Ó','ó').replace('Ô','ô').replace('Õ','õ').replace('Ø','ø').replace('Ù','ù').replace('Ú','ú').replace('Ý','ý').replace('Þ','þ').replace('Ÿ','ÿ').replace('Œ','œ').replace('Š','š').replace('Ž','ž');}
+  function normalized(s){
+   let text=s.replace('[ \\t\\r\\n\\f]+',' ').trim();
+   let regional=text.matches('.*[ÇĞİÖŞÜÂÊÎÛẞ].*')?regionalLower(text):text;
+   return (regional.matches('.*[ÀÁÃÄÅÆÈÉËÌÍÏÐÑÒÓÔÕØÙÚÝÞŸŒŠŽ].*')?westernLower(regional):regional).lower();
+  }
   function titleKey(d){return 'title_'+hashing.sha256(normalized(d.title)).toHexString().upper()+'_'+hashing.sha256(normalized(d.author)).toHexString().upper();}
   function cleanIsbn(s){return s.replace('[ \\t\\r\\n\\f-]+','').upper();}
   function isbnKey(d){
