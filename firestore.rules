@@ -5,9 +5,14 @@ service cloud.firestore {
   function self(uid){return signed()&&request.auth.uid==uid;}
   function userPath(){return /databases/$(database)/documents/users/$(request.auth.uid);}
   function activeStatus(d){return d.get('status','active')=='active'&&(d.get('suspendedUntil',null)==null||(d.suspendedUntil is timestamp&&d.suspendedUntil<=request.time));}
-  function active(){return signed()&&request.auth.token.email_verified==true&&exists(userPath())&&activeStatus(get(userPath()).data)&&get(userPath()).data.role in ['student','secretary','admin'];}
-  function staff(){return active()&&get(userPath()).data.role in ['admin','secretary'];}
-  function admin(){return active()&&get(userPath()).data.role=='admin';}
+  // Each write in an atomic book save evaluates its own rule. Keep role
+  // checks to one profile lookup rather than relying on cached repeated gets
+  // across the cover, book and identity documents.
+  function verified(){return signed()&&request.auth.token.email_verified==true;}
+  function hasRole(d,roles){return d is map&&activeStatus(d)&&d.get('role','') in roles;}
+  function active(){return verified()&&hasRole(get(userPath()).data,['student','secretary','admin']);}
+  function staff(){return verified()&&hasRole(get(userPath()).data,['admin','secretary']);}
+  function admin(){return verified()&&hasRole(get(userPath()).data,['admin']);}
   function short(s,n){return s is string&&s.size()<=n;}
   function name(d){return short(d.name,100)&&d.name.size()>0;}
   function stock(d){return d.totalCopies is int&&d.availableCopies is int&&d.totalCopies>=0&&d.totalCopies<=10000&&d.availableCopies>=0&&d.availableCopies<=d.totalCopies;}
@@ -45,7 +50,7 @@ service cloud.firestore {
   function validBookMetadata(d){return d.title.trim().size()>0&&d.author.trim().size()>0&&d.category.trim().size()>0&&short(d.get('description',''),10000);}
   function ownsAfter(key,id){return key==''||getAfter(identityPath(key)).data.bookId==id;}
   function hasBookKeys(d,id){return ownsAfter(titleKey(d),id)&&ownsAfter(isbnKey(d),id);}
-  function matchesBookKey(d,key){return key==titleKey(d)||(isbnKey(d)!=''&&key==isbnKey(d));}
+  function matchesBookKey(d,key){return key.matches('isbn_[0-9]{12}')?key==isbnKey(d):key==titleKey(d);}
   function released(oldKey,newKey,id){return oldKey==''||oldKey==newKey||!exists(identityPath(oldKey))||get(identityPath(oldKey)).data.bookId!=id||!existsAfter(identityPath(oldKey));}
   function identityTransition(before,after,id){
    let oldTitle=titleKey(before);
@@ -53,7 +58,7 @@ service cloud.firestore {
    let oldIsbn=isbnKey(before);
    let newIsbn=isbnKey(after);
    return (oldTitle==newTitle&&oldIsbn==newIsbn)
-     ||(hasBookKeys(after,id)&&released(oldTitle,newTitle,id)&&released(oldIsbn,newIsbn,id));
+     ||(ownsAfter(newTitle,id)&&ownsAfter(newIsbn,id)&&released(oldTitle,newTitle,id)&&released(oldIsbn,newIsbn,id));
   }
   match /bookIdentityLocks/{key}{
    allow get: if staff();
