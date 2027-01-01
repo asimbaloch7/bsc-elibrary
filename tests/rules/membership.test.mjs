@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,writeBatch} from 'firebase/firestore';
-import {bookIdentityKeys} from '../../src/lib/bookIdentity.js';
+import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,writeBatch,runTransaction} from 'firebase/firestore';
+import {bookIdentityKeys,reserveBookIdentity} from '../../src/lib/bookIdentity.js';
 let env;
 const user=(id,verified=true)=>env.authenticatedContext(id,{email:id+'@example.test',email_verified:verified}).firestore();
 const profile=(id,role,status)=>({name:id,email:id+'@example.test',role,...(status===undefined?{}:{status})});
@@ -173,6 +173,43 @@ test('two staff batches racing for one identity cannot both create a book',async
  const db=user('sec');
  const snapshots=await Promise.all(['race-one','race-two'].map(id=>getDoc(doc(db,'books',id))));
  assert.equal(snapshots.filter(s=>s.exists()).length,1);
+});
+
+// Exercise the real save shape: read reservation documents, then atomically
+// write the title, optional ISBN, JPEG cover and full book metadata. A short
+// coverless batch alone does not reflect production permission evaluation.
+test('staff can save a complete book and cover transaction with and without ISBN',async()=>{
+ const db=user('sec');
+ const cover='data:image/jpeg;base64,'+'ABCD'.repeat(29990);
+ async function save(db,id,metadata){
+  const version='test-cover-version';
+  await runTransaction(db,async tx=>{
+   const lock=key=>doc(db,'bookIdentityLocks',key);
+   await reserveBookIdentity({id,previous:null,next:metadata,
+    read:async key=>{const s=await tx.get(lock(key));return s.exists()?s.data().bookId:null;},
+    create:(key,bookId)=>tx.set(lock(key),{bookId}),
+    remove:key=>tx.delete(lock(key))
+   });
+   tx.set(doc(db,'bookCovers',id),{data:cover,version});
+   tx.set(doc(db,'books',id),{...metadata,totalCopies:1,availableCopies:1,
+    coverImageUrl:'',coverImagePublicId:'',coverVersion:version,archived:false,createdAt:serverTimestamp()});
+  });
+ }
+ const titles=[
+  {title:'The Collected Works of Ömer Ünal',author:'Ömer Ünal',isbn:'',category:'History',description:'Non-ASCII title and author.'},
+  {title:'İstanbul and Şanlıurfa',author:'Çiğdem Öztürk',isbn:'0-8044-2957-X',category:'History',description:'A complete book with cover.'},
+  {title:'ÉTUDES sur la littérature',author:'ÁLVARO ÑÚÑEZ',isbn:'',category:'History',description:'Western accented uppercase letters.'}
+ ];
+ for(const [i,metadata] of titles.entries()){
+  const id='full-save-'+i;
+  await assertSucceeds(save(db,id,metadata));
+  const book=await getDoc(doc(db,'books',id));
+  assert.equal(book.data().coverVersion,'test-cover-version');
+  assert.equal((await getDoc(doc(db,'bookCovers',id))).data().data.length,cover.length);
+  await assert.rejects(save(user('admin'),'duplicate-full-'+i,{...metadata,title:metadata.title.toLowerCase(),author:metadata.author.toLowerCase()}),/already in the catalog/);
+  assert.equal((await getDoc(doc(db,'books','duplicate-full-'+i))).exists(),false);
+ }
+ await assertFails(save(user('legacy'),'student-full-save',{...titles[0],title:'Student forbidden'}));
 });
 
 test('secure reset commits atomically in an isolated Firestore emulator and preserves inventory',{timeout:60000},async()=>{
