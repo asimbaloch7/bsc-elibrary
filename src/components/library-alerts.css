@@ -21,6 +21,9 @@
 .alerts-device { display: flex; align-items: flex-start; gap: 12px; border-radius: 12px; background: var(--peach); padding: 16px; }
 .alerts-panel svg { flex: none; color: var(--walnut); }
 .alerts-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.alerts-diagnostics { margin-top: 10px; }
+.alerts-diagnostics summary { cursor: pointer; color: var(--walnut-deep); font-size: .9rem; }
+.alerts-diagnostics[open] .btn { margin-top: 8px; }
 .alerts-device .btn { border: 1px solid var(--walnut); white-space: normal; }
 .alerts-panel .alerts-recent { margin: 22px 0 6px; }
 .alerts-panel ul { list-style: none; padding: 0; margin: 0; }
@@ -37,6 +40,9 @@
   .modern-nav .navbar-inner:has(.alerts-trigger) { gap: 4px; }
   .alerts-panel { padding: 12px 16px; }
   .alerts-device { padding: 14px; gap: 8px; }
-  .alerts-device .btn { padding-inline: 10px; }
+  .alerts-diagnostics { margin-top: 10px; }
+.alerts-diagnostics summary { cursor: pointer; color: var(--walnut-deep); font-size: .9rem; }
+.alerts-diagnostics[open] .btn { margin-top: 8px; }
+.alerts-device .btn { padding-inline: 10px; }
 }
 @media print { .alerts-trigger, .alerts-panel { display: none !important; } }

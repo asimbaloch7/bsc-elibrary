@@ -36,7 +36,7 @@ export async function verifyPush(context, page, cdp, root) {
       registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]);
     });
   });
-  assert.deepEqual(capabilities, { pushVersion: 1 });
+  assert.deepEqual(capabilities, { pushVersion: 1, confirmsTest: true });
   const binding = 'device-one';
   async function consent(value) {
     await page.evaluate(binding => new Promise((resolve, reject) => {
@@ -81,6 +81,16 @@ export async function verifyPush(context, page, cdp, root) {
     await page.waitForTimeout(50);
   }
   const notices = await worker.evaluate(() => self.notices);
+  await page.waitForFunction(() => new Promise(resolve => {
+    const open = indexedDB.open('bsc-library-alerts', 1);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('settings').objectStore('settings').get('lastTest');
+      read.onsuccess = () => { db.close(); resolve(read.result?.binding === 'device-one' && read.result?.tag === 't'.repeat(32)); };
+      read.onerror = () => { db.close(); resolve(false); };
+    };
+    open.onerror = () => resolve(false);
+  }));
   assert.deepEqual(notices.map(item => item.title).sort(), ['Book issued to you', 'Library notification test', 'New book request']);
   const request = notices.findIndex(item => item.data.kind === 'request');
   const issue = notices.findIndex(item => item.data.kind === 'issue');
