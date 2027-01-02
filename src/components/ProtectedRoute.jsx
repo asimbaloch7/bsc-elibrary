@@ -11,7 +11,8 @@ export function PublicOnlyRoute({children}) {
   const {state} = useLocation();
   if (loading) return <LoadingScreen label="Opening the library…"/>;
   // Return to the protected app shortcut after sign-in without trusting arbitrary destinations.
-  const destination = state?.from?.pathname === '/my-books' ? '/my-books' : '/';
+  const target = state?.from?.pathname;
+  const destination = ['/my-books', '/admin/requests'].includes(target) ? target : '/';
   if (user) return <Navigate to={destination} replace/>;
   return children;
 }

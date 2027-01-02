@@ -3,7 +3,8 @@
   "include": [
     "/api/admin/delete-account",
     "/api/admin/reset-records",
-    "/api/notifications/book-request"
+    "/api/notifications/book-request",
+    "/api/notifications/push"
   ],
   "exclude": []
 }

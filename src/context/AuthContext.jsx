@@ -1,6 +1,7 @@
 import {createUserWithEmailAndPassword,onAuthStateChanged,signInWithEmailAndPassword,signOut,GoogleAuthProvider,signInWithPopup,sendEmailVerification,sendPasswordResetEmail,updateProfile,reload,getIdTokenResult} from 'firebase/auth';
 import {createContext,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {isFirebaseConfigured} from '../lib/config';
+import {forgetPush} from '../pwa/devices.js';
 import {app,auth} from '../lib/firebase';
 import {createMissingStudentProfile,watchProfile} from '../services/users';
 import {readSessionIdentity,profileErrorMessage,profileStageError,bootstrapSession} from '../lib/profileBootstrap.js';
@@ -18,6 +19,7 @@ export function AuthProvider({children}){
       const current=()=>!disposed&&version===generation&&auth.currentUser?.uid===next?.uid;
       stopProfile();stopProfile=()=>{};
       verifiedIdentity.current=null;setUser(next);setVerified(false);setProfile(null);setError('');setLoading(Boolean(next));
+      void forgetPush(auth, next?.uid).catch(() => {});
       if(!next)return;
       const name=registrationName.current||next.displayName;
       stopProfile=bootstrapSession({
@@ -50,7 +52,10 @@ export function AuthProvider({children}){
     async resend(){await sendEmailVerification(auth.currentUser);},
     retryProfile(){setLoading(true);setError('');setProfile(null);setAttempt(n=>n+1);},
     async refreshVerification(){const next=auth.currentUser;await reload(next);const identity=await readSessionIdentity(next,getIdTokenResult,projectId,{forceRefresh:true});if(auth.currentUser?.uid===next.uid){verifiedIdentity.current=identity;setVerified(identity.verified);}},
-    async logout(){await signOut(auth);setProfile(null);}
+    async logout(){
+      await forgetPush(auth).catch(() => {});
+      await signOut(auth);setProfile(null);
+    }
   }),[user,profile,loading,error,verified,projectId]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

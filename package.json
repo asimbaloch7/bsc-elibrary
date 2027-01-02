@@ -15,7 +15,9 @@
     "check:deploy": "node scripts/check-deploy-env.mjs && npm run check"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "firebase": "^12.19.0",
+    "idb": "7.1.1",
     "lucide-react": "^1.44.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

@@ -1,3 +1,4 @@
+import { verifyPush } from './push.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { preview } from 'vite';
@@ -37,6 +38,7 @@ try {
   assert.deepEqual(manifest.errors, []);
   assert.equal(JSON.parse(manifest.data).display, 'standalone');
   assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, []);
+  await verifyPush(context, page, cdp, root);
   const install = page.getByRole('button', { name: 'Install app' });
   // Simulate the browser event. Headless Chromium has no native install sheet.
   async function prompt(outcome) {
