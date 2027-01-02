@@ -1,6 +1,6 @@
 import { ApiError, jsonCall, validUid } from '../../lib/accountDeletion.js';
 import { manageDevice } from '../../lib/pushDevices.js';
-import { deliverPush, libraryEvent, testDevicePush } from '../../lib/libraryPush.js';
+import { deliverPush, libraryEvent } from '../../lib/libraryPush.js';
 import { pushConfig, pushStore, verifyCaller } from '../../lib/pushStore.js';
 
 export async function handlePush(context, options = {}) {
@@ -16,7 +16,7 @@ export async function handlePush(context, options = {}) {
     const raw = await request.text();
     let body;
     try { if (raw.length < 4096) body = JSON.parse(raw); } catch { /* rejected below */ }
-    if (!['key', 'subscribe', 'unsubscribe', 'status', 'test', 'request', 'issue'].includes(body?.action))
+    if (!['key', 'subscribe', 'unsubscribe', 'status', 'request', 'issue'].includes(body?.action))
       throw new ApiError(400, 'Invalid notification action.');
     const { fetcher = fetch } = options;
     const caller = await verifyCaller(config, token, fetcher);
@@ -42,8 +42,7 @@ export async function handlePush(context, options = {}) {
       return reply({ accepted: true }, 202);
     }
     const store = await pushStore(config, options);
-    return reply(body.action === 'test' ? await testDevicePush(store, caller, body, options) :
-      await manageDevice(store, caller, body, options.now));
+    return reply(await manageDevice(store, caller, body, options.now));
   } catch (error) {
     if (error instanceof ApiError && error.status < 500) return reply({ error: error.message }, error.status);
     console.warn('Library notification operation unavailable.');

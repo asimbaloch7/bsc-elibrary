@@ -1,6 +1,6 @@
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { active, ApiError, field, validUid } from './accountDeletion.js';
-import { deviceLimit, registeredDevice, testCooldownMs, validEndpoint } from './pushDevices.js';
+import { active, field, validUid } from './accountDeletion.js';
+import { deviceLimit, validEndpoint } from './pushDevices.js';
 import { digest, docId, millis, normalEmail, pushConfig, pushKeys, pushStore, str, time } from './pushStore.js';
 
 const windowMs = 20 * 60_000;
@@ -77,34 +77,6 @@ async function recordDelivery(store, device, result, now) {
     // A telemetry failure must not cause a duplicate notification.
     console.warn('Library push delivery status could not be saved.');
   }
-}
-
-// Explicit, rate-limited phone test; only the signed-in member's confirmed
-// subscription is eligible. Never accept arbitrary outbound destinations.
-export async function testDevicePush(store, caller, body, { now = Date.now(), send = sendToDevice } = {}) {
-  const registered = await registeredDevice(store, caller, body, now);
-  if (!registered) return { result: 'repair' };
-  const { doc, path, keys } = registered;
-  const retryAfterMs = testCooldownMs(doc, now);
-  if (retryAfterMs > 0) return { result: 'cooldown', retryAfterMs };
-  const claimed = await store.save(path, { ...doc.fields, lastTestAt: time(now) }, doc);
-  if (!claimed) {
-    // A double tap in another tab may win the CAS. Return the remaining
-    // cooldown without claiming a second send or turning it into an error.
-    const current = await registeredDevice(store, caller, body, now);
-    const remaining = current && testCooldownMs(current.doc, now);
-    if (remaining > 0) return { result: 'cooldown', retryAfterMs: remaining };
-    throw new ApiError(409, 'Device settings changed. Try again.');
-  }
-  const tag = (await digest(path + '/' + now)).slice(0, 32);
-  let result;
-  try { result = await send(claimed, { kind: 'test', tag }, keys); }
-  catch {
-    result = 'unknown';
-    console.warn('Library push test could not contact or confirm the provider.');
-  }
-  await recordDelivery(store, claimed, result, now);
-  return { result, retryAfterMs: 60_000, ...(result === 'sent' ? { tag } : {}) };
 }
 
 // Delivery is independent of both the circulation transaction and the email

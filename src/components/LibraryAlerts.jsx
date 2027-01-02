@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bell, BellRing, BookOpen, ChevronRight, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { formatDate } from '../lib/dates';
-import { enablePush, forgetPush, pushState, pushSupport, testPush } from '../pwa/devices.js';
+import { enablePush, forgetPush, pushState, pushSupport } from '../pwa/devices.js';
 import { watchAlerts } from '../services/alerts.js';
 import './library-alerts.css';
 
@@ -12,11 +12,16 @@ const help = {
   unsupported: 'This browser does not support device alerts. You can still check notifications here.',
   blocked: 'Allow notifications in your browser or device settings, then reopen the library.',
   checking: 'Checking this device…',
-  enabled: 'Notifications are enabled on this device.',
   repair: 'Notifications need to be reconnected on this device.',
   unverified: 'Could not verify this device’s registration. Try again.',
   updating: 'The app update is not active yet. Close the library app and every open library browser tab, then reopen it.',
 };
+
+function activityStatus(row, secretary) {
+  if (secretary) return ({ pending: 'Awaiting review', issued: 'Issued', declined: 'Declined', cancelled: 'Cancelled' })[row.status] || 'View request';
+  if (row.status === 'borrowed') return row.dueDate ? 'Due ' + formatDate(row.dueDate) : 'On loan';
+  return ({ returned: 'Returned', lost: 'Reported lost', damaged: 'Reported damaged' })[row.status] || 'View loan';
+}
 
 function readSeen(key) {
   try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
@@ -35,17 +40,6 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   const [state, setState] = useState('checking');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [cooldown, setCooldown] = useState(0);
-  const retryAt = useRef(0);
-  const updateCooldown = useCallback(ms => {
-    retryAt.current = Date.now() + Math.min(60_000, Math.max(0, Number(ms) || 0));
-    setCooldown(Math.ceil(Math.max(0, retryAt.current - Date.now()) / 1000));
-  }, []);
-  useEffect(() => {
-    if (!cooldown) return;
-    const timer = setTimeout(() => setCooldown(Math.ceil(Math.max(0, retryAt.current - Date.now()) / 1000)), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
   const newest = rows?.[0]?.at || 0;
 
   const markSeen = useCallback(at => {
@@ -61,13 +55,11 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   const checkDevice = useCallback(() => {
     if (operation.current) return;
     operation.current = true;
-    void pushState(auth, uid, role, status => {
-      if (mounted.current) updateCooldown(status.testRetryAfterMs);
-    })
+    void pushState(auth, uid, role)
       .then(result => { if (mounted.current) setState(result); })
       .catch(() => { if (mounted.current) setState('unverified'); })
       .finally(() => { operation.current = false; });
-  }, [uid, role, updateCooldown]);
+  }, [uid, role]);
 
   useEffect(() => {
     mounted.current = true;
@@ -76,7 +68,7 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   }, [checkDevice]);
 
   async function update(action) {
-    if (operation.current || (action === 'test' && retryAt.current > Date.now())) return;
+    if (operation.current) return;
     operation.current = true;
     setBusy(true);
     setMessage('');
@@ -84,25 +76,9 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
       if (action === 'off') {
         await forgetPush(auth);
         setState('off');
-        updateCooldown(0);
-      } else if (action === 'test') {
-        const { result, retryAfterMs } = await testPush(auth, uid, role);
-        updateCooldown(retryAfterMs);
-        if (result === 'updating') setState(result);
-        else if (result === 'displayed') setMessage('Test notification reached this device. Check your notification tray.');
-        else if (result === 'unconfirmed') setMessage('The push service accepted the test, but the phone has not confirmed it. Check the notification tray and system notification settings.');
-        else if (['expired', 'repair', 'rejected'].includes(result)) {
-          setState('repair');
-          setMessage('The push service could not use this subscription. Reconnect notifications and test again.');
-        } else if (result !== 'cooldown') {
-          setMessage('The notification service could not confirm delivery. Try again after the countdown.');
-        }
       } else {
         const result = await enablePush(auth, uid, role);
-        if (['enabled', 'updating'].includes(result)) {
-          setState(result);
-          updateCooldown(0);
-        }
+        if (['enabled', 'updating'].includes(result)) setState(result);
         else if (pushSupport() === 'blocked') setState('blocked');
         else setMessage('Permission was not granted. You can try again when ready.');
       }
@@ -143,8 +119,10 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
         <BellRing size={21} aria-hidden="true" />
         <div>
           <h3>{secretary ? 'Book request alerts' : 'Book issue alerts'}</h3>
-          <p>{help[state] || (secretary ? 'Get an alert when a student requests a book. Your email alerts will continue.' :
-            'Get an alert when a book is issued to you, even with the app closed.')}</p>
+          <p>{state === 'enabled' ? (secretary ? 'On · You’ll receive phone alerts for new book requests, in addition to email.' :
+            'On · You’ll receive a phone alert when a book is issued to you.') :
+            help[state] || (secretary ? 'Enable phone alerts for new book requests. Your email alerts will continue.' :
+              'Enable phone alerts when a book is issued to you, even with the app closed.')}</p>
           <div className="alerts-actions">
             {['off', 'repair'].includes(state) && <button type="button" className="btn btn-primary"
               disabled={busy} onClick={() => update('enable')}>
@@ -155,33 +133,27 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
             {['enabled', 'repair', 'unverified', 'updating'].includes(state) && <button type="button" className="btn btn-ghost"
               disabled={busy} onClick={() => update('off')}>Turn off notifications</button>}
           </div>
-          {state === 'enabled' && <details className="alerts-diagnostics">
-            <summary>Troubleshoot notifications</summary>
-            <button type="button" className="btn btn-ghost" disabled={busy || cooldown > 0}
-              onClick={() => update('test')}>
-              {cooldown > 0 ? 'Test again in ' + cooldown + 's' : 'Send test notification'}
-            </button>
-          </details>}
           {busy && <p role="status">Updating…</p>}
           {message && <p role="status">{message}</p>}
         </div>
       </section>
       <h3 className="alerts-recent">Recent activity</h3>
-      {listFailed ? <p role="alert">Could not load activity. Reopen the app to retry.</p> :
+      {listFailed ? <p role="alert">Could not load recent activity. Reopen the app to retry.</p> :
         !rows ? <p role="status">Loading activity…</p> : !rows.length ?
         <p>{secretary ? 'No book requests yet.' : 'No books have been issued to you yet.'}</p> :
         <ul>{rows.map(row => <li key={row.id}>
           <Link to={destination} onClick={() => dialog.current.close()}>
             <BookOpen size={19} aria-hidden="true" />
-            <span><strong>{row.title || 'Library book'}</strong>
-              <small>{secretary ? 'Requested' : 'Issued to you'} · {formatDate(row.at)}
-                {secretary ? ' · ' + row.status : row.status === 'borrowed' ? ' · Due ' + formatDate(row.dueDate) : ' · ' + row.status}</small>
+            <span>
+              <strong>{secretary ? 'Book request' : 'Book issued to you'}</strong>
+              <span className="alerts-book">{row.title || 'Library book'}{secretary && row.studentName ? ' · ' + row.studentName : ''}</span>
+              <small>{formatDate(row.at)} · {activityStatus(row, secretary)}</small>
             </span>
             <ChevronRight size={17} aria-hidden="true" />
           </Link>
         </li>)}</ul>}
       <Link className="alerts-link" to={destination} onClick={() => dialog.current.close()}>
-        {secretary ? 'Review book requests' : 'View My books'} <ChevronRight size={17} aria-hidden="true" />
+        {secretary ? 'Review book requests' : 'View My Books'} <ChevronRight size={17} aria-hidden="true" />
       </Link>
     </dialog>
   </>;

@@ -37,6 +37,7 @@ async function unlink(device, auth, waitForRemote = false) {
     const tx = db.transaction('settings', 'readwrite');
     if ((await tx.store.get('device'))?.binding !== device.binding) return;
     await tx.store.delete('device');
+    // Clean up the temporary diagnostic receipt left by older app versions.
     await tx.store.delete('lastTest');
     await tx.done;
   } finally { db.close(); }
@@ -84,7 +85,7 @@ function pushWorkerReady(registration) {
       resolve(ready);
     };
     const timer = setTimeout(() => finish(false), 2500);
-    channel.port1.onmessage = event => finish(event.data?.pushVersion === 1 && event.data?.confirmsTest === true);
+    channel.port1.onmessage = event => finish(event.data?.pushVersion === 1);
     try { registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]); }
     catch { channel.port2.close(); finish(false); }
   });
@@ -119,7 +120,7 @@ function deviceRequest(action, device, sub) {
   return { action, binding: device.binding, publicKey, subscription: sub.toJSON() };
 }
 
-export async function pushState(auth, uid, role, onStatus = () => {}) {
+export async function pushState(auth, uid, role) {
   const support = pushSupport();
   if (support !== 'available') {
     if (support === 'blocked') await forgetPush(auth).catch(() => {});
@@ -143,52 +144,10 @@ export async function pushState(auth, uid, role, onStatus = () => {}) {
     if (!status.enabled) return 'repair';
     if (status.renew) await link(auth, device, sub);
     if (auth.currentUser?.uid !== uid || (await localDevice())?.binding !== device.binding) return 'off';
-    onStatus(status);
     return 'enabled';
   } catch {
     // An outage is not evidence that the server still has this subscription.
     // Preserve consent and show an honest state with an opt-out control.
     return 'unverified';
   }
-}
-
-// Wait briefly for the device-side receipt, rather than treating an HTTP
-// acceptance from the push provider as proof that the phone got the alert.
-async function waitForTest(device, tag, auth, timeout = 10_000) {
-  if (!/^[\w-]{32}$/.test(tag || '')) return false;
-  const db = await devices();
-  const deadline = Date.now() + timeout;
-  try {
-    do {
-      if (auth.currentUser?.uid !== device.uid || (await db.get('settings', 'device'))?.binding !== device.binding)
-        return false;
-      const receipt = await db.get('settings', 'lastTest');
-      if (receipt?.binding === device.binding && receipt.tag === tag) return true;
-      await new Promise(resolve => setTimeout(resolve, 300));
-    } while (Date.now() < deadline);
-    return false;
-  } finally { db.close(); }
-}
-
-export async function testPush(auth, uid, role) {
-  const device = await localDevice();
-  if (device?.uid !== uid || device?.role !== role || pushSupport() !== 'available' ||
-      Notification.permission !== 'granted') return { result: 'repair' };
-  const reg = await navigator.serviceWorker.getRegistration();
-  if (!await pushWorkerReady(reg)) return { result: 'updating' };
-  const sub = await reg.pushManager.getSubscription();
-  if (!sub || sub.endpoint !== device.endpoint) return { result: 'repair' };
-  let outcome;
-  try { outcome = await pushApi(auth, uid, deviceRequest('test', device, sub)); }
-  catch (error) {
-    // A cached page and the new server are rolled out independently. Also
-    // handle the old API's 429 during the transition without a scary error.
-    if (error.status === 429) return { result: 'cooldown', retryAfterMs: 60_000 };
-    throw error;
-  }
-  if (outcome.result !== 'sent') return outcome;
-  const start = Date.now();
-  const confirmed = await waitForTest(device, outcome.tag, auth).catch(() => false);
-  return { ...outcome, result: confirmed ? 'displayed' : 'unconfirmed',
-    retryAfterMs: Math.max(0, (Number(outcome.retryAfterMs) || 0) - (Date.now() - start)) };
 }

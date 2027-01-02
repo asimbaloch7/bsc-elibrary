@@ -192,6 +192,14 @@ test('request and loan wake-ups derive recipients from records and ignore suppli
   assert.equal((await api('sec', 'issue', { id: 'loan1', to: 'other' })).status, 202);
   assert.deepEqual(sent.map(([uid, msg]) => [uid, msg.kind]), [['sec', 'request'], ['sam', 'issue']]);
   for (const [, msg] of sent) assert.deepEqual(Object.keys(msg).sort(), ['kind', 'tag']);
+  // A distinct direct issue for the same student also sends exactly once.
+  const direct = structuredClone(docs.get(issue));
+  direct.name = config.root + '/borrowRecords/directLoan';
+  direct.fields.issueSource = str('direct');
+  docs.set('borrowRecords/directLoan', direct);
+  assert.equal((await api('sec', 'issue', { id: 'directLoan' })).status, 202);
+  assert.equal((await api('sec', 'issue', { id: 'directLoan' })).status, 202);
+  assert.deepEqual(sent.map(([uid, msg]) => [uid, msg.kind]), [['sec', 'request'], ['sam', 'issue'], ['sam', 'issue']]);
   docs.get(request).fields.status = str('issued');
   docs.get(issue).fields.status = str('returned');
   assert.equal((await api('sam', 'request', { id: 'book' })).status, 404);
@@ -278,27 +286,20 @@ test('phone status is checked against its server record, current VAPID key, expi
   assert.deepEqual(await status(), { enabled: false });
 });
 
-test('a phone test targets only its registered device and is rate limited, including concurrent tests', async () => {
-  const { api, options, docs, sent } = await fixture();
+test('production no longer accepts diagnostic notification requests, including stale clients', async () => {
+  const { api, docs, sent } = await fixture();
   const { publicKey } = await (await api('sam', 'key')).json();
   const sub = await subscription();
   const registration = { binding: crypto.randomUUID(), subscription: sub, publicKey };
   await api('sam', 'subscribe', registration);
-  assert.equal((await api('staff', 'test', registration)).status, 403);
-  assert.deepEqual(await (await api('other', 'test', registration)).json(), { result: 'repair' });
-  assert.deepEqual(await (await api('sam', 'test', { ...registration, binding: crypto.randomUUID() })).json(), { result: 'repair' });
-  const responses = await Promise.all([api('sam', 'test', registration), api('sam', 'test', registration)]);
-  assert.ok(responses.every(response => response.ok));
-  const outcomes = await Promise.all(responses.map(response => response.json()));
-  assert.deepEqual(outcomes.map(item => item.result).sort(), ['cooldown', 'sent']);
-  assert.match(outcomes.find(item => item.result === 'sent').tag, /^[\w-]{32}$/);
-  assert.deepEqual(sent.map(([uid, message]) => [uid, message.kind]), [['sam', 'test']]);
-  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'cooldown', retryAfterMs: 60_000 });
-  assert.equal((await (await api('sam', 'status', registration)).json()).testRetryAfterMs, 60_000);
-  options.now = now + 30_000;
-  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'cooldown', retryAfterMs: 30_000 });
-  options.now = now + 61000;
-  options.send = async () => 'expired';
-  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'expired', retryAfterMs: 60_000 });
-  assert.equal(docs.has('libraryPushDevices/' + await digest(sub.endpoint)), false);
+  const path = 'libraryPushDevices/' + await digest(sub.endpoint);
+  const before = structuredClone(docs.get(path));
+  for (const uid of ['sam', 'other', 'sec', 'admin']) {
+    const result = await api(uid, 'test', registration);
+    assert.equal(result.status, 400);
+    assert.deepEqual(await result.json(), { error: 'Invalid notification action.' });
+  }
+  assert.deepEqual(docs.get(path), before);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await (await api('sam', 'status', registration)).json(), { enabled: true, renew: false });
 });

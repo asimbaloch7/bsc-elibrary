@@ -15,6 +15,7 @@ export function watchAlerts(uid, role, next, fail) {
       return {
         id: doc.id, title: record.bookTitle, at: record[date]?.toMillis() || 0,
         status: record.status, dueDate: record.dueDate,
+        ...(secretary ? { studentName: record.studentName } : {}),
       };
     }));
   }, fail);
