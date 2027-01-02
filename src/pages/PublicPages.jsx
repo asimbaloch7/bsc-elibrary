@@ -6,6 +6,7 @@ import { PolicyLinks } from '../components/PolicyLinks';
 import logo from '../assets/logo-256.webp';
 import { useAuth } from '../context/AuthContext';
 import { publicSessionAction, logoutAndNavigate } from '../lib/sessionNavigation.js';
+import { InstallApp } from '../pwa/InstallApp.jsx';
 import './public-pages.css';
 
 export function PublicHeaderView({ session }) {
@@ -63,6 +64,7 @@ export function PublicHome() {
             <div className="public-actions">
               <Link className="btn btn-primary" to="/register">Create student account</Link>
               <Link className="btn btn-ghost" to="/login">Sign in</Link>
+              <InstallApp />
             </div>
           </div>
         </section>

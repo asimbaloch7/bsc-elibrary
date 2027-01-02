@@ -24,3 +24,11 @@ test('direct issue and requested issue disable duplicate requests, return re-ena
  assert.equal(requestButtonState({...base,availableCopies:0}).label,'Request when available');
  assert.equal(requestButtonState({...base,busy:true}).disabled,true);
 });
+
+test('offline requests stay disabled and an in-flight request still waits for confirmation', () => {
+  const ready = { activeLoan: false, requestReady: true, availableCopies: 2, online: false };
+  assert.equal(requestButtonState(ready).disabled, true);
+  assert.equal(requestButtonState({ ...ready, availableCopies: 0 }).disabled, true);
+  assert.equal(requestButtonState({ ...ready, busy: true }).label, 'Sending request…');
+  assert.equal(requestButtonState({ ...ready, online: true }).disabled, false);
+});

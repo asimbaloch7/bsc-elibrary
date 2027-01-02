@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyAuthError } from '../lib/authErrors';
+import { InstallApp } from '../pwa/InstallApp.jsx';
 import { PolicyLinks } from '../components/PolicyLinks';
 import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import logo from '../assets/logo-256.webp';
@@ -79,6 +80,7 @@ export function Login() {
         <p className="auth-switch">
           New student? <Link to="/register">Create an account</Link>
         </p>
+        <InstallApp />
         <PolicyLinks />
       </form>
     </div>
