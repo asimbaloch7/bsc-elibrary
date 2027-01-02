@@ -50,3 +50,51 @@ self.addEventListener('fetch', event => {
       .then(hit => hit || fetch(request)));
   }
 });
+
+// Device consent lives separately from the static cache and survives worker
+// upgrades. Ignore delayed messages after sign-out, opt-out or account changes.
+function currentBinding() {
+  return new Promise(resolve => {
+    const open = indexedDB.open('bsc-library-alerts', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('settings');
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('settings').objectStore('settings').get('device');
+      read.onsuccess = () => resolve(read.result?.binding);
+      read.onerror = () => resolve(null);
+      db.close();
+    };
+  });
+}
+
+self.addEventListener('push', event => {
+  let data;
+  try { data = event.data?.json(); } catch { return; }
+  if (!data?.binding || !['request', 'issue'].includes(data.kind) || !/^[\w-]{32}$/.test(data.tag)) return;
+  event.waitUntil((async () => {
+    if (await currentBinding() !== data.binding) return;
+    const request = data.kind === 'request';
+    await self.registration.showNotification(request ? 'New book request' : 'Book issued to you', {
+      body: request ? 'A student requested a book. Tap to review the request.' :
+        'A book has been issued to you. Open My books to check the due date.',
+      icon: '/icons/library-192.png',
+      tag: 'bsc-' + data.tag,
+      data: { kind: data.kind, binding: data.binding },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const data = event.notification.data;
+  if (!data?.binding || !['request', 'issue'].includes(data.kind)) return;
+  event.waitUntil((async () => {
+    if (await currentBinding() !== data.binding) return;
+    const target = new URL(data.kind === 'request' ? '/admin/requests' : '/my-books', self.location.origin).href;
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const samePage = windows.find(client => client.url === target);
+    if (samePage) return samePage.focus();
+    return self.clients.openWindow(target);
+  })());
+});

@@ -240,3 +240,27 @@ Use `npm run check` and `npm run preview` on localhost, or deploy the complete `
 2. Install on Android and iPhone. Confirm standalone launch, hidden install controls, email and Google sign-in, catalog search, a disposable request and My books. Check that pending accounts stay blocked and staff retain their usual navigation.
 3. Disable the network, relaunch and check that the offline page reveals no account data. Reconnect and retry. Inspect Cache Storage for the static allowlist only.
 4. Publish another staging build while editing a form. Check that it survives, then close all library tabs and the app. Reopen to verify activation and cache cleanup.
+
+## Library push notifications
+
+Students and the designated Education Secretary can open the bell and select **Enable notifications** on each device. Notification permission is optional. The bell always shows the five latest relevant records after an online sync. The unread dot is local to the account, role and browser.
+
+| Event | Device alert | Tap destination |
+| --- | --- | --- |
+| A student submits a pending request | The active Education Secretary matching `BOOK_REQUEST_EMAIL_TO` gets **New book request** | Book requests |
+| Staff issue a book to a student, directly or from a request | The borrower gets **Book issued to you** | My books |
+
+The existing request email continues independently. Staff self-loans do not generate student alerts. Success in the circulation screen means Firestore accepted the operation. Push delivery depends on opt-in, device connectivity and system notification settings.
+
+### Deploy
+
+1. Deploy the reviewed build to the existing HTTPS Pages site and the separate scheduled Worker. Both must use the same Firebase project and the existing server bindings `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `BOOK_REQUEST_APP_ORIGIN` and `BOOK_REQUEST_EMAIL_TO`. The origin must match the browser's origin exactly. Use dedicated test bindings and a separate Firebase project for staging.
+2. Verify the Pages route `POST /api/notifications/push` and the existing Worker schedule `*/5 * * * *`. Pages handles immediate delivery after a successful write. The Worker checks up to 12 recent requests and 12 recent loans within a 20-minute window for missed calls. It retries explicit provider rate limits and server failures up to three attempts total. An ambiguous network failure is not replayed. In-app activity remains available even when a push is missed.
+3. The first eligible device enrollment generates a shared VAPID signing identity in `libraryPushConfig/v1`. Only the public key reaches the browser. Protect this record and backups as secrets. Deleting or rotating it requires re-enrollment. Keep this collection, `libraryPushDevices` and `libraryPushReceipts` inaccessible to all client roles. The existing rules already deny access. No new Firebase client configuration is required. The activity list uses the existing studentId and borrowDate index.
+4. Close all existing app windows and library tabs and reopen online so the new service worker activates. On iPhone or iPad use the installed Home Screen app. Tap the bell, enable notifications and allow the device prompt. If blocked, allow notifications in site and operating system settings. For a shared device choose **Turn off notifications** or sign out before handing it over.
+
+### Device privacy and checks
+
+- Subscriptions use the device endpoint, browser keys, account ID, role and a random binding. Alerts omit names and book titles. Taps open only the two protected routes. The worker checks local consent again on receipt and tap. Sign-out removes local consent first and attempts remote revocation. An account can register up to five devices. The app refreshes registrations on visits after seven days. They expire after 90 days without renewal. The scheduled Worker cleans up expired subscriptions and day-old delivery receipts. Never log endpoints, tokens, private keys or message contents.
+- Run `npm run check` and the two Chromium scripts from Library CI. The push tests use fake providers and a captured notification display call. The Firestore emulator verifies the server-only collections.
+- For an end-to-end check, use separate test accounts and two phones on staging. Enable notifications on both and close the secretary's app. Request a test book, confirm one alert plus the existing test email, and tap to review. Close the student's app, issue the book and tap the student's alert to check the due date. Repeat with a direct issue. Confirm a different student receives nothing. Check opt-out and sign-out on a shared phone. Do not use production members for test messages.

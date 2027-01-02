@@ -4,6 +4,7 @@ import {BookOpen,Library,ClipboardList,LogOut,Menu,X,ChevronDown,User,LayoutDash
 import logo from '../assets/logo-256.webp';
 import {useAuth} from '../context/AuthContext';
 import {logoutAndNavigate} from '../lib/sessionNavigation.js';
+import { LibraryAlerts } from './LibraryAlerts.jsx';
 import { InstallApp } from '../pwa/InstallApp.jsx';
 import {preloadMyBooks} from '../lib/routePreload.js';
 const catalog={to:'/',label:'Explore books',icon:Library};
@@ -19,6 +20,7 @@ export function Navbar(){
  function group(g){const Icon=g.icon;const active=g.items.some(i=>location.pathname===i.to||location.pathname.startsWith(i.to+'/'));return <div className="nav-group" key={g.label}><button data-trigger={g.label} type="button" className={'nav-item nav-trigger'+(active?' is-active':'')} aria-expanded={menu===g.label} aria-controls={'nav-'+g.label} onClick={()=>setMenu(v=>v===g.label?'':g.label)}><Icon size={17} aria-hidden="true"/>{g.label}<ChevronDown size={14}/></button><div id={'nav-'+g.label} className={'nav-dropdown'+(menu===g.label?' is-open':'')}><span className="nav-group-label">{g.label}</span>{g.items.map(i=><NavItem key={i.to} item={i} close={close}/>)}</div></div>;}
  return <header className="navbar modern-nav" ref={root}><div className="navbar-inner">
  <Link to="/" className="brand" onClick={close}><img src={logo} alt=""/><span><strong>BSC Peshawar</strong><small>Student library</small></span></Link>
+ {['secretary','student'].includes(profile?.role) && <LibraryAlerts key={profile.id+':'+profile.role} uid={profile.id} role={profile.role} closeMenu={close}/>}
  <div className="mobile-nav-actions">{!isAdmin&&<NavLink to="/my-books" onPointerDown={preloadMyBooks} className="mobile-mybooks" onClick={close} aria-label="My books"><BookOpen size={19}/><span>My books</span></NavLink>}<button data-trigger="mobile" type="button" className="menu-toggle" aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open} aria-controls="primary-nav" onClick={()=>{setOpen(v=>!v);setMenu('');}}>{open?<X size={23}/>:<Menu size={23}/>}</button></div>
  <nav id="primary-nav" aria-label="Main navigation" className={'nav-links'+(open?' is-open':'')}>
  <NavItem item={catalog} close={close}/>

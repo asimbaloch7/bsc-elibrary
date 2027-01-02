@@ -5,7 +5,10 @@ import { onRequestPost as resetRecords } from '../functions/api/admin/reset-reco
 import { onRequestPost as notifyBookRequest } from '../functions/api/notifications/book-request.js';
 import { drainNotifications } from '../functions/lib/bookRequestNotifications.js';
 
-const apiHandlers = new Map([['/api/admin/delete-account', onRequestPost], ['/api/admin/reset-records', resetRecords], ['/api/notifications/book-request', notifyBookRequest]]);
+import { onRequestPost as push } from '../functions/api/notifications/push.js';
+import { drainPush } from '../functions/lib/libraryPush.js';
+
+const apiHandlers = new Map([['/api/admin/delete-account', onRequestPost], ['/api/admin/reset-records', resetRecords], ['/api/notifications/book-request', notifyBookRequest], ['/api/notifications/push', push]]);
 
 function apiError(status, error, headers = {}) {
   return Response.json({ error }, {
@@ -18,6 +21,8 @@ export default {
   async scheduled(_controller, env) {
     try { await drainNotifications(env); }
     catch { console.warn('Book request notification recovery unavailable.'); }
+    try { await drainPush(env); }
+    catch { console.warn('Push notification recovery unavailable.'); }
   },
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;

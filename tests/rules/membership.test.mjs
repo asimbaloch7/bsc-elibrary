@@ -253,3 +253,14 @@ test('secure reset commits atomically in an isolated Firestore emulator and pres
   if(!(await getDoc(setting)).data()?.allResetAt)throw Error('full reset timestamp missing');
  });
 });
+
+test('push signing identity, devices and receipts stay server-only even for staff', async () => {
+  for (const id of ['active', 'sec', 'admin']) {
+    const db = user(id);
+    for (const group of ['libraryPushConfig', 'libraryPushDevices', 'libraryPushReceipts']) {
+      await assertFails(getDoc(doc(db, group, 'v1')));
+      await assertFails(getDocs(collection(db, group)));
+      await assertFails(setDoc(doc(db, group, 'v1'), { uid: id }));
+    }
+  }
+});

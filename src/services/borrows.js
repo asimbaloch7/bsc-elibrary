@@ -12,6 +12,7 @@ import {
   orderBy,
   limit,
 } from 'firebase/firestore';
+import { wakePush } from '../pwa/pushApi.js';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { addDays, getEffectiveStatus } from '../lib/dates';
 import { auth, db } from '../lib/firebase';
@@ -113,6 +114,8 @@ export async function issueBook({ book, student, loanPeriodDays, requirePendingR
     });
     if(request?.status==='pending')transaction.update(requestRef,{status:'issued',decidedAt:serverTimestamp(),decidedBy:issuerId,loanId:borrowRef.id});
   });
+  // A transaction callback can be retried. Send one wake-up only after commit.
+  if (student.id !== issuerId) void wakePush(auth, issuerId, 'issue', borrowRef.id);
 }
 
 export async function returnBook(recordId, condition='returned') {

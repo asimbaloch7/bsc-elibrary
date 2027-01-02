@@ -136,6 +136,10 @@ export function PrivacyPolicy() {
         <p>Authentication and library information are stored using Firebase services. Access is restricted by authentication, account approval and role-based database rules. The service uses HTTPS and browser storage needed to maintain authentication and operate the portal. Signing out ends your session on that device; do not stay signed in on shared computers. No online service can guarantee absolute security.</p>
       </section>
       <section>
+        <h3>Optional device notifications</h3>
+        <p>If you turn on notifications, we store your device’s push subscription, account identifier and role to send book request or issue alerts through your browser’s push service. The lock screen alert omits names and book titles. Open the bell to turn off alerts on this device. Signing out also disconnects it. Inactive subscriptions expire after 90 days.</p>
+      </section>
+      <section>
         <h2>6. Retention and account deletion</h2>
         <p>We retain account information while needed to administer your membership and retain circulation history for inventory, reading reports and library accountability. Ask the Education Secretary to correct your information or submit a deletion request to an administrator. Outstanding loans and pending requests must be resolved before permanent account deletion. Deletion removes your sign-in account and member profile; historical circulation records and limited account-deletion safeguards may remain for library accountability and security.</p>
       </section>
