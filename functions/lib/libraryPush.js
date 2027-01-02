@@ -1,6 +1,6 @@
 import { buildPushPayload } from '@block65/webcrypto-web-push';
 import { active, ApiError, field, validUid } from './accountDeletion.js';
-import { deviceLimit, registeredDevice, validEndpoint } from './pushDevices.js';
+import { deviceLimit, registeredDevice, testCooldownMs, validEndpoint } from './pushDevices.js';
 import { digest, docId, millis, normalEmail, pushConfig, pushKeys, pushStore, str, time } from './pushStore.js';
 
 const windowMs = 20 * 60_000;
@@ -51,11 +51,17 @@ export async function sendToDevice(device, message, keys, fetcher = fetch) {
     console.warn('Library push payload could not be built.');
     return 'rejected';
   }
-  const response = await fetcher(endpoint, { ...payload, redirect: 'error', signal: AbortSignal.timeout(8000) });
+  // Cloudflare Pages and Workers reject redirect:"error" unless a newer
+  // compatibility flag is enabled. That exception occurs BEFORE the POST.
+  // Manual mode is supported on both runtimes and never follows redirects.
+  // Any 3xx response is rejected below; never send credentials to Location.
+  const response = await fetcher(endpoint, { ...payload, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+  const status = response.status;
+  await response.body?.cancel().catch(() => {});
+  console.info('Library push provider response:', status, message.kind);
   if (response.ok) return 'sent';
-  console.warn('Library push provider response:', response.status);
-  if ([404, 410].includes(response.status)) return 'expired';
-  if (response.status === 429 || response.status >= 500) return 'retry';
+  if ([404, 410].includes(status)) return 'expired';
+  if (status === 429 || status >= 500) return 'retry';
   return 'rejected';
 }
 
@@ -79,15 +85,26 @@ export async function testDevicePush(store, caller, body, { now = Date.now(), se
   const registered = await registeredDevice(store, caller, body, now);
   if (!registered) return { result: 'repair' };
   const { doc, path, keys } = registered;
-  if (millis(doc, 'lastTestAt') > now - 60_000)
-    throw new ApiError(429, 'Wait one minute before sending another test notification.');
+  const retryAfterMs = testCooldownMs(doc, now);
+  if (retryAfterMs > 0) return { result: 'cooldown', retryAfterMs };
   const claimed = await store.save(path, { ...doc.fields, lastTestAt: time(now) }, doc);
-  if (!claimed) throw new ApiError(409, 'Device settings changed. Try again.');
+  if (!claimed) {
+    // A double tap in another tab may win the CAS. Return the remaining
+    // cooldown without claiming a second send or turning it into an error.
+    const current = await registeredDevice(store, caller, body, now);
+    const remaining = current && testCooldownMs(current.doc, now);
+    if (remaining > 0) return { result: 'cooldown', retryAfterMs: remaining };
+    throw new ApiError(409, 'Device settings changed. Try again.');
+  }
+  const tag = (await digest(path + '/' + now)).slice(0, 32);
   let result;
-  try { result = await send(claimed, { kind: 'test', tag: (await digest(path + '/' + now)).slice(0, 32) }, keys); }
-  catch { result = 'unknown'; }
+  try { result = await send(claimed, { kind: 'test', tag }, keys); }
+  catch {
+    result = 'unknown';
+    console.warn('Library push test could not contact or confirm the provider.');
+  }
   await recordDelivery(store, claimed, result, now);
-  return { result };
+  return { result, retryAfterMs: 60_000, ...(result === 'sent' ? { tag } : {}) };
 }
 
 // Delivery is independent of both the circulation transaction and the email

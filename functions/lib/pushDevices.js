@@ -3,6 +3,10 @@ import { digest, millis, pushKeys, str, time } from './pushStore.js';
 
 export const deviceLimit = 5;
 const deviceLifetime = 90 * 86400000;
+export function testCooldownMs(doc, now) {
+  const at = millis(doc, 'lastTestAt');
+  return Number.isFinite(at) ? Math.max(0, Math.min(60_000, at + 60_000 - now)) : 0;
+}
 const invalid = () => new ApiError(400, 'Invalid notification subscription.');
 
 // Subscription URLs become outbound requests. Restrict to browser push services
@@ -55,6 +59,7 @@ export async function manageDevice(store, caller, body, now = Date.now()) {
     return {
       enabled: field(doc, 'lastDeliveryResult') !== 'rejected',
       renew: millis(doc, 'expiresAt') <= now + deviceLifetime - 7 * 86400000,
+      ...(testCooldownMs(doc, now) > 0 ? { testRetryAfterMs: testCooldownMs(doc, now) } : {}),
     };
   }
   if (body.action === 'key') return { publicKey: (await pushKeys(store, true)).publicKey };

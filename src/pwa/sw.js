@@ -55,7 +55,7 @@ self.addEventListener('fetch', event => {
 // Confirm the active worker can handle this version of the push protocol.
 self.addEventListener('message', event => {
   if (event.data?.type === 'bsc-push-capabilities')
-    event.ports?.[0]?.postMessage({ pushVersion: 1 });
+    event.ports?.[0]?.postMessage({ pushVersion: 1, confirmsTest: true });
 });
 
 // Device consent lives separately from the static cache and survives worker
@@ -75,6 +75,27 @@ function currentBinding() {
   });
 }
 
+// A provider's HTTP success only confirms that it accepted the message.
+// Record a receipt locally after the phone's service worker actually invokes
+// showNotification successfully. Never disclose the receipt to other accounts.
+function confirmTest(binding, tag) {
+  return new Promise(resolve => {
+    const open = indexedDB.open('bsc-library-alerts', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('settings');
+    open.onerror = () => resolve();
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('settings', 'readwrite');
+      const store = tx.objectStore('settings');
+      const read = store.get('device');
+      read.onsuccess = () => {
+        if (read.result?.binding === binding) store.put({ binding, tag }, 'lastTest');
+      };
+      tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+    };
+  });
+}
+
 self.addEventListener('push', event => {
   let data;
   try { data = event.data?.json(); } catch { return; }
@@ -90,6 +111,7 @@ self.addEventListener('push', event => {
       tag: 'bsc-' + data.tag,
       data: { kind: data.kind, binding: data.binding },
     });
+    if (test) await confirmTest(data.binding, data.tag);
   })());
 });
 

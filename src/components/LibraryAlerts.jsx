@@ -12,9 +12,9 @@ const help = {
   unsupported: 'This browser does not support device alerts. You can still check notifications here.',
   blocked: 'Allow notifications in your browser or device settings, then reopen the library.',
   checking: 'Checking this device…',
-  enabled: 'This device is registered for notifications. Send a test to check phone delivery.',
+  enabled: 'Notifications are enabled on this device.',
   repair: 'Notifications need to be reconnected on this device.',
-  unverified: 'Could not verify device notifications. Check your connection and try again.',
+  unverified: 'Could not verify this device’s registration. Try again.',
   updating: 'The app update is not active yet. Close the library app and every open library browser tab, then reopen it.',
 };
 
@@ -35,6 +35,17 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   const [state, setState] = useState('checking');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const retryAt = useRef(0);
+  const updateCooldown = useCallback(ms => {
+    retryAt.current = Date.now() + Math.min(60_000, Math.max(0, Number(ms) || 0));
+    setCooldown(Math.ceil(Math.max(0, retryAt.current - Date.now()) / 1000));
+  }, []);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown(Math.ceil(Math.max(0, retryAt.current - Date.now()) / 1000)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
   const newest = rows?.[0]?.at || 0;
 
   const markSeen = useCallback(at => {
@@ -50,11 +61,13 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   const checkDevice = useCallback(() => {
     if (operation.current) return;
     operation.current = true;
-    void pushState(auth, uid, role)
+    void pushState(auth, uid, role, status => {
+      if (mounted.current) updateCooldown(status.testRetryAfterMs);
+    })
       .then(result => { if (mounted.current) setState(result); })
       .catch(() => { if (mounted.current) setState('unverified'); })
       .finally(() => { operation.current = false; });
-  }, [uid, role]);
+  }, [uid, role, updateCooldown]);
 
   useEffect(() => {
     mounted.current = true;
@@ -63,7 +76,7 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   }, [checkDevice]);
 
   async function update(action) {
-    if (operation.current) return;
+    if (operation.current || (action === 'test' && retryAt.current > Date.now())) return;
     operation.current = true;
     setBusy(true);
     setMessage('');
@@ -71,17 +84,25 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
       if (action === 'off') {
         await forgetPush(auth);
         setState('off');
+        updateCooldown(0);
       } else if (action === 'test') {
-        const result = await testPush(auth, uid, role);
+        const { result, retryAfterMs } = await testPush(auth, uid, role);
+        updateCooldown(retryAfterMs);
         if (result === 'updating') setState(result);
-        else if (result === 'sent') setMessage('Test accepted by the push service. Look for a Library notification on your phone.');
+        else if (result === 'displayed') setMessage('Test notification reached this device. Check your notification tray.');
+        else if (result === 'unconfirmed') setMessage('The push service accepted the test, but the phone has not confirmed it. Check the notification tray and system notification settings.');
         else if (['expired', 'repair', 'rejected'].includes(result)) {
           setState('repair');
-          setMessage('The push service could not use this subscription. Reconnect notifications and send another test.');
-        } else setMessage('The test could not be confirmed. Check your connection and try again in a minute.');
+          setMessage('The push service could not use this subscription. Reconnect notifications and test again.');
+        } else if (result !== 'cooldown') {
+          setMessage('The notification service could not confirm delivery. Try again after the countdown.');
+        }
       } else {
         const result = await enablePush(auth, uid, role);
-        if (['enabled', 'updating'].includes(result)) setState(result);
+        if (['enabled', 'updating'].includes(result)) {
+          setState(result);
+          updateCooldown(0);
+        }
         else if (pushSupport() === 'blocked') setState('blocked');
         else setMessage('Permission was not granted. You can try again when ready.');
       }
@@ -99,8 +120,10 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
     markSeen(newest);
     dialog.current.showModal();
     setMessage('');
-    setState('checking');
-    void checkDevice();
+    if (!operation.current) {
+      setState('checking');
+      void checkDevice();
+    }
   }
 
   return <>
@@ -127,13 +150,18 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
               disabled={busy} onClick={() => update('enable')}>
               {state === 'repair' ? 'Reconnect notifications' : 'Enable notifications'}
             </button>}
-            {state === 'enabled' && <button type="button" className="btn btn-primary"
-              disabled={busy} onClick={() => update('test')}>Send test notification</button>}
             {['unverified', 'updating'].includes(state) && <button type="button" className="btn btn-primary"
               disabled={busy} onClick={() => { setState('checking'); void checkDevice(); }}>Check again</button>}
             {['enabled', 'repair', 'unverified', 'updating'].includes(state) && <button type="button" className="btn btn-ghost"
               disabled={busy} onClick={() => update('off')}>Turn off notifications</button>}
           </div>
+          {state === 'enabled' && <details className="alerts-diagnostics">
+            <summary>Troubleshoot notifications</summary>
+            <button type="button" className="btn btn-ghost" disabled={busy || cooldown > 0}
+              onClick={() => update('test')}>
+              {cooldown > 0 ? 'Test again in ' + cooldown + 's' : 'Send test notification'}
+            </button>
+          </details>}
           {busy && <p role="status">Updating…</p>}
           {message && <p role="status">{message}</p>}
         </div>

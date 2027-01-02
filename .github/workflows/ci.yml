@@ -35,8 +35,12 @@ jobs:
         run: node tests/browser/mobile-viewport.mjs
       - name: Verify PWA installation, offline recovery and worker updates
         run: node tests/browser/pwa.mjs
+      - name: Install isolated Worker runtime tooling (CI only)
+        run: npm install --prefix "$RUNNER_TEMP/bsc-worker-tools" --no-save wrangler@4.175.0
+      - name: Test push delivery in Cloudflare workerd without network or credentials
+        run: BSC_WORKER_TOOLS="$RUNNER_TEMP/bsc-worker-tools/node_modules" node tests/runtime/push-worker.cjs
       - name: Validate Worker bundle without deployment or credentials
-        run: npx --yes wrangler@4.175.0 deploy --dry-run --outdir .wrangler/dry-run
+        run: "$RUNNER_TEMP/bsc-worker-tools/node_modules/.bin/wrangler" deploy --dry-run --outdir .wrangler/dry-run
   firestore-rules:
     name: Library Firestore rules gate
     runs-on: ubuntu-latest

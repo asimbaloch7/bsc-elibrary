@@ -147,10 +147,10 @@ test('the provider receives encrypted Web Push with the project key and no redir
   const device = { fields: { endpoint: str(sub.endpoint), auth: str(sub.keys.auth),
     p256dh: str(sub.keys.p256dh), binding: str(crypto.randomUUID()) } };
   const message = { kind: 'issue', tag: 'A'.repeat(32) };
-  for (const [status, expected] of [[201, 'sent'], [410, 'expired'], [429, 'retry'], [503, 'retry'], [403, 'rejected']]) {
+  for (const [status, expected] of [[201, 'sent'], [302, 'rejected'], [410, 'expired'], [429, 'retry'], [503, 'retry'], [403, 'rejected']]) {
     const result = await sendToDevice(device, message, keys, async (url, init) => {
       assert.equal(url, sub.endpoint);
-      assert.equal(init.redirect, 'error');
+      assert.equal(init.redirect, 'manual');
       assert.equal(init.headers['content-encoding'], 'aes128gcm');
       assert.equal(init.headers.topic, message.tag);
       assert.ok(init.headers.authorization.endsWith('k=' + keys.publicKey));
@@ -288,12 +288,17 @@ test('a phone test targets only its registered device and is rate limited, inclu
   assert.deepEqual(await (await api('other', 'test', registration)).json(), { result: 'repair' });
   assert.deepEqual(await (await api('sam', 'test', { ...registration, binding: crypto.randomUUID() })).json(), { result: 'repair' });
   const responses = await Promise.all([api('sam', 'test', registration), api('sam', 'test', registration)]);
-  assert.equal(responses.filter(response => response.ok).length, 1);
-  assert.deepEqual(await responses.find(response => response.ok).json(), { result: 'sent' });
+  assert.ok(responses.every(response => response.ok));
+  const outcomes = await Promise.all(responses.map(response => response.json()));
+  assert.deepEqual(outcomes.map(item => item.result).sort(), ['cooldown', 'sent']);
+  assert.match(outcomes.find(item => item.result === 'sent').tag, /^[\w-]{32}$/);
   assert.deepEqual(sent.map(([uid, message]) => [uid, message.kind]), [['sam', 'test']]);
-  assert.equal((await api('sam', 'test', registration)).status, 429);
+  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'cooldown', retryAfterMs: 60_000 });
+  assert.equal((await (await api('sam', 'status', registration)).json()).testRetryAfterMs, 60_000);
+  options.now = now + 30_000;
+  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'cooldown', retryAfterMs: 30_000 });
   options.now = now + 61000;
   options.send = async () => 'expired';
-  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'expired' });
+  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'expired', retryAfterMs: 60_000 });
   assert.equal(docs.has('libraryPushDevices/' + await digest(sub.endpoint)), false);
 });
