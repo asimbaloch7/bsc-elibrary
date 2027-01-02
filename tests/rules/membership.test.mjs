@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,setDoc,updateDoc,serverTimestamp,Timestamp,query,where,limit,orderBy,startAfter,writeBatch,runTransaction} from 'firebase/firestore';
 import {bookIdentityKeys,reserveBookIdentity} from '../../src/lib/bookIdentity.js';
 let env;
 const user=(id,verified=true)=>env.authenticatedContext(id,{email:id+'@example.test',email_verified:verified}).firestore();
@@ -263,4 +263,23 @@ test('push signing identity, devices and receipts stay server-only even for staf
       await assertFails(setDoc(doc(db, group, 'v1'), { uid: id }));
     }
   }
+});
+
+
+test('catalog pages with tied titles and indexed category query respect member authorization',async()=>{
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore(),batch=writeBatch(db);
+  batch.set(doc(db,'users','perfStudent'),profile('perfStudent','student','active'));
+  batch.set(doc(db,'users','perfPending'),profile('perfPending','student','pending'));
+  for(let i=0;i<27;i++)batch.set(doc(db,'books','perf'+String(i).padStart(2,'0')),{...catalogBook,title:'Tied title',category:'Perf category'});
+  await batch.commit();
+ });
+ const db=user('perfStudent');
+ const scope=query(collection(db,'books'),where('category','==','Perf category'),orderBy('title'));
+ const first=await assertSucceeds(getDocs(query(scope,limit(25))));
+ const second=await assertSucceeds(getDocs(query(scope,startAfter(first.docs[23]),limit(25))));
+ const ids=[...first.docs.slice(0,24),...second.docs].map(d=>d.id);
+ assert.equal(ids.length,27);assert.equal(new Set(ids).size,27);
+ assert.equal(ids.at(-1),'perf26');
+ await assertFails(getDocs(query(collection(user('perfPending'),'books'),where('category','==','Perf category'),orderBy('title'),limit(25))));
 });
