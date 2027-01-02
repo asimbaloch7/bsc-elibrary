@@ -36,7 +36,7 @@ export async function verifyPush(context, page, cdp, root) {
       registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]);
     });
   });
-  assert.deepEqual(capabilities, { pushVersion: 1, confirmsTest: true });
+  assert.deepEqual(capabilities, { pushVersion: 1 });
   const binding = 'device-one';
   async function consent(value) {
     await page.evaluate(binding => new Promise((resolve, reject) => {
@@ -77,32 +77,23 @@ export async function verifyPush(context, page, cdp, root) {
   await deliver('request', binding);
   await deliver('issue', binding);
   await deliver('test', binding);
-  for (let n = 0; n < 80 && await worker.evaluate(() => self.notices.length) < 3; n++) {
+  for (let n = 0; n < 80 && await worker.evaluate(() => self.notices.length) < 2; n++) {
     await page.waitForTimeout(50);
   }
   const notices = await worker.evaluate(() => self.notices);
-  await page.waitForFunction(() => new Promise(resolve => {
-    const open = indexedDB.open('bsc-library-alerts', 1);
-    open.onsuccess = () => {
-      const db = open.result;
-      const read = db.transaction('settings').objectStore('settings').get('lastTest');
-      read.onsuccess = () => { db.close(); resolve(read.result?.binding === 'device-one' && read.result?.tag === 't'.repeat(32)); };
-      read.onerror = () => { db.close(); resolve(false); };
-    };
-    open.onerror = () => resolve(false);
-  }));
-  assert.deepEqual(notices.map(item => item.title).sort(), ['Book issued to you', 'Library notification test', 'New book request']);
+  // Old diagnostic payloads and unsupported kinds must never display.
+  await page.waitForTimeout(150);
+  assert.deepEqual((await worker.evaluate(() => self.notices)).map(item => item.title).sort(), ['Book issued to you', 'New book request']);
   const request = notices.findIndex(item => item.data.kind === 'request');
   const issue = notices.findIndex(item => item.data.kind === 'issue');
-  assert.match(notices[issue].body, /My books/);
+  assert.equal(notices[request].body, 'A student has requested a library book. Tap to review the request.');
+  assert.equal(notices[issue].body, 'Your library book has been issued. Tap to view your book and its due date.');
+  assert.equal(notices[issue].icon, '/icons/library-192.png');
   assert.deepEqual(await click(request), [root + 'admin/requests']);
   const destinations = [root + 'admin/requests', root + 'my-books'];
   assert.deepEqual(await click(issue), destinations);
-  const test = notices.findIndex(item => item.data.kind === 'test');
-  destinations.push(root);
-  assert.deepEqual(await click(test), destinations);
   await consent(null);
   assert.deepEqual(await click(issue), destinations);
   await cdp.send('ServiceWorker.disable');
-  console.log('Issue, request and test alerts, account binding and protected tap destinations passed.');
+  console.log('Production issue and request alerts, retired diagnostics, account binding and protected tap destinations passed.');
 }

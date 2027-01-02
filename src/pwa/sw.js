@@ -55,7 +55,7 @@ self.addEventListener('fetch', event => {
 // Confirm the active worker can handle this version of the push protocol.
 self.addEventListener('message', event => {
   if (event.data?.type === 'bsc-push-capabilities')
-    event.ports?.[0]?.postMessage({ pushVersion: 1, confirmsTest: true });
+    event.ports?.[0]?.postMessage({ pushVersion: 1 });
 });
 
 // Device consent lives separately from the static cache and survives worker
@@ -75,53 +75,30 @@ function currentBinding() {
   });
 }
 
-// A provider's HTTP success only confirms that it accepted the message.
-// Record a receipt locally after the phone's service worker actually invokes
-// showNotification successfully. Never disclose the receipt to other accounts.
-function confirmTest(binding, tag) {
-  return new Promise(resolve => {
-    const open = indexedDB.open('bsc-library-alerts', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('settings');
-    open.onerror = () => resolve();
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction('settings', 'readwrite');
-      const store = tx.objectStore('settings');
-      const read = store.get('device');
-      read.onsuccess = () => {
-        if (read.result?.binding === binding) store.put({ binding, tag }, 'lastTest');
-      };
-      tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
-    };
-  });
-}
-
 self.addEventListener('push', event => {
   let data;
   try { data = event.data?.json(); } catch { return; }
-  if (!data?.binding || !['request', 'issue', 'test'].includes(data.kind) || !/^[\w-]{32}$/.test(data.tag)) return;
+  if (!data?.binding || !['request', 'issue'].includes(data.kind) || !/^[\w-]{32}$/.test(data.tag)) return;
   event.waitUntil((async () => {
     if (await currentBinding() !== data.binding) return;
     const request = data.kind === 'request';
-    const test = data.kind === 'test';
-    await self.registration.showNotification(test ? 'Library notification test' : request ? 'New book request' : 'Book issued to you', {
-      body: test ? 'Notifications are working on this device.' : request ? 'A student requested a book. Tap to review the request.' :
-        'A book has been issued to you. Open My books to check the due date.',
+    await self.registration.showNotification(request ? 'New book request' : 'Book issued to you', {
+      body: request ? 'A student has requested a library book. Tap to review the request.' :
+        'Your library book has been issued. Tap to view your book and its due date.',
       icon: '/icons/library-192.png',
       tag: 'bsc-' + data.tag,
       data: { kind: data.kind, binding: data.binding },
     });
-    if (test) await confirmTest(data.binding, data.tag);
   })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const data = event.notification.data;
-  if (!data?.binding || !['request', 'issue', 'test'].includes(data.kind)) return;
+  if (!data?.binding || !['request', 'issue'].includes(data.kind)) return;
   event.waitUntil((async () => {
     if (await currentBinding() !== data.binding) return;
-    const target = new URL(data.kind === 'test' ? '/' : data.kind === 'request' ? '/admin/requests' : '/my-books', self.location.origin).href;
+    const target = new URL(data.kind === 'request' ? '/admin/requests' : '/my-books', self.location.origin).href;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const samePage = windows.find(client => client.url === target);
     if (samePage) return samePage.focus();

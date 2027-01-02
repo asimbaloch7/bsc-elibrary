@@ -21,7 +21,7 @@ export async function verifyDeviceManagement(browser) {
   await server.listen();
   const root = server.resolvedUrls.local[0];
   const context = await browser.newContext();
-  let registered = null, unavailable = false, renewal = false, cooldown = 0;
+  let registered = null, unavailable = false, renewal = false;
   const actions = [];
   const publicKey = Buffer.alloc(65, 4).toString('base64url');
   try {
@@ -34,7 +34,6 @@ export async function verifyDeviceManagement(browser) {
       if (body.action === 'subscribe') {
         registered = body;
         renewal = false;
-        cooldown = 0;
         return route.fulfill({ json: { enabled: true } });
       }
       if (body.action === 'unsubscribe') {
@@ -45,11 +44,8 @@ export async function verifyDeviceManagement(browser) {
         registered.subscription.endpoint === body.subscription.endpoint &&
         body.publicKey === publicKey;
       if (body.action === 'status')
-        return route.fulfill({ json: { enabled: matches, renew: renewal, testRetryAfterMs: cooldown } });
-      if (!matches) return route.fulfill({ json: { result: 'repair' } });
-      if (cooldown) return route.fulfill({ json: { result: 'cooldown', retryAfterMs: cooldown } });
-      cooldown = 60_000;
-      return route.fulfill({ json: { result: 'sent', tag: 't'.repeat(32), retryAfterMs: cooldown } });
+        return route.fulfill({ json: { enabled: matches, renew: renewal } });
+      return route.fulfill({ status: 400, json: { error: 'Invalid notification action.' } });
     });
     const page = await context.newPage();
     await page.goto(root + 'device-test');
@@ -73,49 +69,29 @@ export async function verifyDeviceManagement(browser) {
       Object.defineProperty(navigator.serviceWorker, 'getRegistration', {
         value: async () => ({
           active: { postMessage(message, [port]) {
-            if (compatible && message.type === 'bsc-push-capabilities') port.postMessage({ pushVersion: 1, confirmsTest: true });
+            if (compatible && message.type === 'bsc-push-capabilities') port.postMessage({ pushVersion: 1 });
             port.close();
           } }, pushManager, getNotifications: async () => [],
         }),
       });
       let uid = 'student';
       const auth = { get currentUser() { return { uid, getIdToken: async () => 'fixture' }; } };
-      let latestStatus;
       window.deviceOp = async action => {
-        if (action === 'cooldown') return latestStatus?.testRetryAfterMs;
-        if (action === 'confirm-test') await new Promise((resolve, reject) => {
-          const open = indexedDB.open('bsc-library-alerts', 1);
-          open.onsuccess = () => {
-            const db = open.result;
-            const tx = db.transaction('settings', 'readwrite');
-            const store = tx.objectStore('settings');
-            const read = store.get('device');
-            read.onsuccess = () => store.put({ binding: read.result.binding, tag: 't'.repeat(32) }, 'lastTest');
-            tx.oncomplete = () => { db.close(); resolve(); };
-            tx.onabort = () => { db.close(); reject(tx.error); };
-          };
-          open.onerror = () => reject(open.error);
-        });
         if (action === 'old-worker') { compatible = false; return; }
         if (action === 'new-worker') { compatible = true; return; }
         if (action === 'other') uid = 'other';
         if (action === 'enable') return client.enablePush(auth, uid, 'student');
-        if (['test', 'confirm-test'].includes(action)) return client.testPush(auth, uid, 'student');
-        return client.pushState(auth, uid, 'student', status => { latestStatus = status; });
+        if (action === 'off') return client.forgetPush(auth);
+        return client.pushState(auth, uid, 'student');
       };
     });
     const run = action => page.evaluate(action => window.deviceOp(action), action);
     assert.equal(await run('state'), 'off');
     assert.equal(await run('enable'), 'enabled');
     assert.equal(await run('state'), 'enabled');
-    assert.equal((await run('confirm-test')).result, 'displayed');
-    assert.deepEqual(await run('test'), { result: 'cooldown', retryAfterMs: 60_000 });
-    await run('state');
-    assert.equal(await run('cooldown'), 60_000);
     const beforeOldWorker = actions.length;
     await run('old-worker');
     assert.equal(await run('state'), 'updating');
-    assert.deepEqual(await run('test'), { result: 'updating' });
     assert.equal(await run('enable'), 'updating');
     assert.equal(actions.length, beforeOldWorker);
     await run('new-worker');
@@ -134,9 +110,20 @@ export async function verifyDeviceManagement(browser) {
     assert.equal(await run('state'), 'unverified');
     unavailable = false;
     assert.equal(await run('state'), 'enabled');
+    // Opt-out removes local consent immediately, then revokes remotely in
+    // the background so a slow provider cannot block the UI.
+    const revoked = page.waitForResponse(response => response.url().endsWith('/api/notifications/push') &&
+      response.request().postDataJSON()?.action === 'unsubscribe');
+    await run('off');
+    assert.equal(await run('state'), 'off');
+    await revoked;
+    assert.equal(registered, null);
+    assert.equal(await run('state'), 'off');
+    assert.equal(await run('enable'), 'enabled');
     assert.equal(await run('other'), 'off');
     assert.equal(await run('state'), 'off');
-    console.log('Missing server registration, reconnect, worker version, confirmed test and cooldown, renewal, offline status and account changes passed.');
+    assert.ok(actions.every(action => ['key', 'subscribe', 'status', 'unsubscribe'].includes(action)));
+    console.log('Missing server registration, reconnect, worker version, renewal, offline status, opt-out and account changes passed.');
   } finally {
     await context.close();
     await server.close();
