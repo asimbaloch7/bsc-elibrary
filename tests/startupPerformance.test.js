@@ -70,3 +70,14 @@ test('old preparation is never trusted, and a failed check is reattempted',async
  await prepared.verify();now=1501;await assert.rejects(prepared.verify(),/active loan/);
  await prepared.verify();assert.equal(calls,3);
 });
+
+test('abandoned incomplete global search stops immediately and resumes bounded browsing',()=>{
+ const {store,calls,fullCalls}=fakeCatalog();
+ const off=store.subscribePreview(()=>{}),search=store.subscribe(()=>{});
+ fullCalls[0].emit(books.slice(0,100),{complete:false});
+ search();
+ assert.ok(fullCalls[0].stopped);assert.equal(calls.length,2);
+ fullCalls[0].emit(books,{complete:true});
+ assert.equal(store.getSnapshot().complete,false);
+ off();store.dispose();
+});

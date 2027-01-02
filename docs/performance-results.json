@@ -220,14 +220,14 @@
       "allGzip": 308161
     },
     "after": {
-      "initialRaw": 906613,
-      "initialGzip": 275868,
-      "allRaw": 1004395,
-      "allGzip": 311745
+      "initialRaw": 906681,
+      "initialGzip": 275888,
+      "allRaw": 1004463,
+      "allGzip": 311770
     }
   },
   "tests": {
-    "application": 147,
+    "application": 148,
     "rules": 16,
     "responsive": "320\u20131440px passed",
     "pwa": "passed",

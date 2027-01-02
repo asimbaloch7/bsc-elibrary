@@ -65,16 +65,16 @@ Three disposable workflows per version called the real service functions with em
 
 | Metric | Before bytes | After bytes | Change |
 | --- | ---: | ---: | ---: |
-| Entry and HTML module preloads raw | 901,058 | 906,613 | +0.62% |
-| Entry and preloads gzip | 273,811 | 275,868 | +0.75% |
-| All JS chunks raw | 995,648 | 1,004,395 | +0.88% |
-| All JS chunks gzip | 308,161 | 311,745 | +1.16% |
+| Entry and HTML module preloads raw | 901,058 | 906,681 | +0.62% |
+| Entry and preloads gzip | 273,811 | 275,888 | +0.76% |
+| All JS chunks raw | 995,648 | 1,004,463 | +0.89% |
+| All JS chunks gzip | 308,161 | 311,770 | +1.17% |
 
 Small bundle growth buys reusable pagination and cache modules. Profile no longer imports staff management. Real transfer depends on compression, browser cache and navigation.
 
 ## Verification and limitations
 
-- Baseline 138 unit tests; final 147/147 unit/regression tests, 16/16 Firestore emulator rules tests, production build and static checks passed. Existing lint warnings remain. Chromium 320–1440 px and PWA install/offline/update/push-click tests passed.
+- Baseline 138 unit tests; final 148/148 unit/regression tests, 16/16 Firestore emulator rules tests, production build and static checks passed. Existing lint warnings remain. Chromium 320–1440 px and PWA install/offline/update/push-click tests passed.
 - Browser global search, category and availability passed at 500, 1,000 and 5,000; 500 filter interaction was repeated with URL-state synchronization to avoid a test race. At 10,000 the optimized browser completed search, and the real SDK live cursor test moved the last title to the first position, checked uniqueness and observed inventory updates.
 - Single-sample experiments across local runs, not statistically robust production percentiles. 500/1,000/5,000 browser samples use bounded complete search; later small UI/test fixes leave measured query behavior unchanged. The 10,000 baseline timeout is explicitly reported. Production composite-index readiness, real device/network p50/p95 and actual billing remain to verify after approved staging release.
 - Full-text search still scales linearly with metadata; no external services introduced. No production changes or merge performed.

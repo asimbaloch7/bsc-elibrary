@@ -38,6 +38,13 @@ export function createCatalogStore(watchFull, watchPage, { idleMs = 15000 } = {}
   function schedule() {
     clearTimeout(timer);
     if (full.size || (preview.size && mode === 'preview')) return;
+    // Reuse completed searches briefly. If a search was abandoned partway
+    // through its cursor scan, stop it now rather than reading every title.
+    if (mode === 'full' && !snapshot.complete) {
+      halt(); publish(initial);
+      if (preview.size) start('preview');
+      return;
+    }
     timer = setTimeout(() => {
       if (full.size) return;
       halt();
