@@ -130,3 +130,7 @@ npm run dev      # local Vite server
 npm run build    # production build
 npm run preview  # preview the production build
 ```
+
+## AI agent and developer handover
+
+Start with [AGENTS.md](AGENTS.md), the shared project and contributor guide. Claude Code, Gemini and GitHub Copilot have small adapter instruction files pointing to the same guide. The linked engineering documents cover architecture, persistence, development commands, deployment, roadmap and known issues. They distinguish current source from future plans and unverified live behavior.
