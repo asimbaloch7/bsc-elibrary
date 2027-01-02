@@ -71,12 +71,30 @@ async function link(auth, device, sub) {
   if (auth.currentUser?.uid !== device.uid) await unlink(device, auth);
 }
 
+// An installed PWA may be controlled by a worker from before push alerts
+// existed. A registration alone does not prove the active worker supports push.
+function pushWorkerReady(registration) {
+  if (!registration?.active || typeof MessageChannel === 'undefined') return Promise.resolve(false);
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = ready => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(ready);
+    };
+    const timer = setTimeout(() => finish(false), 2500);
+    channel.port1.onmessage = event => finish(event.data?.pushVersion === 1);
+    try { registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]); }
+    catch { channel.port2.close(); finish(false); }
+  });
+}
+
 // Called directly by the Enable button. iOS requires a user gesture.
 export async function enablePush(auth, uid, role) {
   if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') return 'denied';
-  const { publicKey } = await pushApi(auth, uid, { action: 'key' });
   const reg = await navigator.serviceWorker.getRegistration();
-  if (!reg?.active) throw Error('The app is still updating. Close and reopen it, then try again.');
+  if (!await pushWorkerReady(reg)) return 'updating';
+  const { publicKey } = await pushApi(auth, uid, { action: 'key' });
   const applicationServerKey = Uint8Array.from(atob(publicKey.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
   if (auth.currentUser?.uid !== uid) throw Error('Your account changed. Try again.');
   // Remove the old server registration as well as the browser subscription.
@@ -115,7 +133,8 @@ export async function pushState(auth, uid, role) {
   const reg = await navigator.serviceWorker.getRegistration();
   // A worker may still be activating after an update. Keep the account's
   // consent instead of deleting it because the worker is temporarily absent.
-  if (!reg?.active || !navigator.onLine) return 'unverified';
+  if (!await pushWorkerReady(reg)) return 'updating';
+  if (!navigator.onLine) return 'unverified';
   const sub = await reg.pushManager.getSubscription();
   if (!sub || sub.endpoint !== device.endpoint) return 'repair';
   try {
@@ -136,7 +155,8 @@ export async function testPush(auth, uid, role) {
   if (device?.uid !== uid || device?.role !== role || pushSupport() !== 'available' ||
       Notification.permission !== 'granted') return 'repair';
   const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager?.getSubscription();
+  if (!await pushWorkerReady(reg)) return 'updating';
+  const sub = await reg.pushManager.getSubscription();
   if (!sub || sub.endpoint !== device.endpoint) return 'repair';
   const { result } = await pushApi(auth, uid, deviceRequest('test', device, sub));
   return result;

@@ -51,6 +51,13 @@ self.addEventListener('fetch', event => {
   }
 });
 
+// A new application bundle can load before its new service worker activates.
+// Confirm the active worker can handle this version of the push protocol.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'bsc-push-capabilities')
+    event.ports?.[0]?.postMessage({ pushVersion: 1 });
+});
+
 // Device consent lives separately from the static cache and survives worker
 // upgrades. Ignore delayed messages after sign-out, opt-out or account changes.
 function currentBinding() {

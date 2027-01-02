@@ -52,7 +52,7 @@ export async function verifyDeviceManagement(browser) {
       const client = await import('/src/pwa/devices.js');
       window.PushManager ||= class {};
       Object.defineProperty(window, 'Notification', { value: { permission: 'granted' } });
-      let current = null, number = 0;
+      let current = null, number = 0, compatible = true;
       const pushManager = {
         async getSubscription() { return current; },
         async subscribe(options) {
@@ -66,11 +66,18 @@ export async function verifyDeviceManagement(browser) {
         },
       };
       Object.defineProperty(navigator.serviceWorker, 'getRegistration', {
-        value: async () => ({ active: {}, pushManager, getNotifications: async () => [] }),
+        value: async () => ({
+          active: { postMessage(message, [port]) {
+            if (compatible && message.type === 'bsc-push-capabilities') port.postMessage({ pushVersion: 1 });
+            port.close();
+          } }, pushManager, getNotifications: async () => [],
+        }),
       });
       let uid = 'student';
       const auth = { get currentUser() { return { uid, getIdToken: async () => 'fixture' }; } };
       window.deviceOp = action => {
+        if (action === 'old-worker') { compatible = false; return; }
+        if (action === 'new-worker') { compatible = true; return; }
         if (action === 'other') uid = 'other';
         if (action === 'enable') return client.enablePush(auth, uid, 'student');
         if (action === 'test') return client.testPush(auth, uid, 'student');
@@ -82,6 +89,14 @@ export async function verifyDeviceManagement(browser) {
     assert.equal(await run('enable'), 'enabled');
     assert.equal(await run('state'), 'enabled');
     assert.equal(await run('test'), 'sent');
+    const beforeOldWorker = actions.length;
+    await run('old-worker');
+    assert.equal(await run('state'), 'updating');
+    assert.equal(await run('test'), 'updating');
+    assert.equal(await run('enable'), 'updating');
+    assert.equal(actions.length, beforeOldWorker);
+    await run('new-worker');
+    assert.equal(await run('state'), 'enabled');
     // Browser permission still granted even though the registration vanished.
     registered = null;
     assert.equal(await run('state'), 'repair');
@@ -98,7 +113,7 @@ export async function verifyDeviceManagement(browser) {
     assert.equal(await run('state'), 'enabled');
     assert.equal(await run('other'), 'off');
     assert.equal(await run('state'), 'off');
-    console.log('Missing server registration, reconnect, test push, renewal, offline status and account changes passed.');
+    console.log('Missing server registration, reconnect, worker version, test push, renewal, offline status and account changes passed.');
   } finally {
     await context.close();
     await server.close();

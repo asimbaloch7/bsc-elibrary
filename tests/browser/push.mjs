@@ -23,6 +23,20 @@ export async function verifyPush(context, page, cdp, root) {
     self.clients.openWindow = async url => self.visited.push(url);
     self.clients.matchAll = async () => []; // The synthetic click has no user-activation to focus an existing window.
   });
+  const capabilities = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 3000);
+      channel.port1.onmessage = event => {
+        clearTimeout(timeout);
+        channel.port1.close();
+        resolve(event.data);
+      };
+      registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]);
+    });
+  });
+  assert.deepEqual(capabilities, { pushVersion: 1 });
   const binding = 'device-one';
   async function consent(value) {
     await page.evaluate(binding => new Promise((resolve, reject) => {

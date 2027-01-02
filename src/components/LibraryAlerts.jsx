@@ -15,6 +15,7 @@ const help = {
   enabled: 'This device is registered for notifications. Send a test to check phone delivery.',
   repair: 'Notifications need to be reconnected on this device.',
   unverified: 'Could not verify device notifications. Check your connection and try again.',
+  updating: 'The app update is not active yet. Close the library app and every open library browser tab, then reopen it.',
 };
 
 function readSeen(key) {
@@ -72,14 +73,15 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
         setState('off');
       } else if (action === 'test') {
         const result = await testPush(auth, uid, role);
-        if (result === 'sent') setMessage('Test accepted by the push service. Look for a Library notification on your phone.');
+        if (result === 'updating') setState(result);
+        else if (result === 'sent') setMessage('Test accepted by the push service. Look for a Library notification on your phone.');
         else if (['expired', 'repair', 'rejected'].includes(result)) {
           setState('repair');
           setMessage('The push service could not use this subscription. Reconnect notifications and send another test.');
         } else setMessage('The test could not be confirmed. Check your connection and try again in a minute.');
       } else {
         const result = await enablePush(auth, uid, role);
-        if (result === 'enabled') setState(result);
+        if (['enabled', 'updating'].includes(result)) setState(result);
         else if (pushSupport() === 'blocked') setState('blocked');
         else setMessage('Permission was not granted. You can try again when ready.');
       }
@@ -127,9 +129,9 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
             </button>}
             {state === 'enabled' && <button type="button" className="btn btn-primary"
               disabled={busy} onClick={() => update('test')}>Send test notification</button>}
-            {state === 'unverified' && <button type="button" className="btn btn-primary"
+            {['unverified', 'updating'].includes(state) && <button type="button" className="btn btn-primary"
               disabled={busy} onClick={() => { setState('checking'); void checkDevice(); }}>Check again</button>}
-            {['enabled', 'repair', 'unverified'].includes(state) && <button type="button" className="btn btn-ghost"
+            {['enabled', 'repair', 'unverified', 'updating'].includes(state) && <button type="button" className="btn btn-ghost"
               disabled={busy} onClick={() => update('off')}>Turn off notifications</button>}
           </div>
           {busy && <p role="status">Updating…</p>}
