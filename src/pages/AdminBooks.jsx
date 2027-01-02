@@ -16,8 +16,6 @@ import { bookHasActiveBorrows } from '../services/borrows';
 function TableCover({book}){const {ref,url}=useBookCover(book,{lazy:true});return <span ref={ref} className="mini-cover" style={{display:'inline-grid',overflow:'hidden'}}>{url&&<img src={url} alt="" loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'cover'}}/>}</span>;}
 export function AdminBooks() {
   const toast = useToast();
-  const {books,loading:initialLoading,complete,error:loadError,retry}=useLibraryBooks(true);
-  const loading=initialLoading||(!complete&&!loadError);
   const {options,label,activeValue}=useCategories();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -29,6 +27,9 @@ export function AdminBooks() {
   async function restore(id){setBusy(true);try{await restoreBook(id);toast.success('Book restored.');}catch(e){toast.error(e.message);}finally{setBusy(false);}}
 
   const term=useDeferredValue(search);
+  const full=Boolean(search||category!=='all'||availability!=='all'||showArchived);
+  const {books,loading:initialLoading,loadingMore,complete,error:loadError,retry}=useLibraryBooks(true,{complete:full,count:shown});
+  const loading=initialLoading||(full&&!complete&&!loadError);
   const filtered = useMemo(() => {
     return books.filter((book) => {
       if (Boolean(book.archived)!==showArchived) return false;
@@ -73,9 +74,9 @@ export function AdminBooks() {
       </header>
 
       <div className="filters">
-        <button type="button" className="btn btn-ghost" onClick={()=>setShowArchived(v=>!v)}>{showArchived?'Show active books':'Show archived books'}</button>
+        <button type="button" className="btn btn-ghost" onClick={()=>{setShown(50);setShowArchived(v=>!v);}}>{showArchived?'Show active books':'Show archived books'}</button>
         <SearchBar value={search} onChange={v=>{setSearch(v);setShown(50);}} placeholder="Search title, author, or ISBN" />
-        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+        <select value={category} onChange={(event) => {setShown(50);setCategory(event.target.value);}}>
           <option value="all">All categories</option>
           {options.map((item) => (
             <option key={item.value} value={item.value}>
@@ -83,7 +84,7 @@ export function AdminBooks() {
             </option>
           ))}
         </select>
-        <select value={availability} onChange={(event) => setAvailability(event.target.value)}>
+        <select value={availability} onChange={(event) => {setShown(50);setAvailability(event.target.value);}}>
           <option value="all">Any availability</option>
           <option value="available">Has copies</option>
           <option value="out">None available</option>
@@ -153,7 +154,7 @@ export function AdminBooks() {
         </div>
       )}
 
-      {!loadError&&filtered.length>shown&&<button className="btn btn-ghost" onClick={()=>setShown(n=>n+50)}>Show more books</button>}
+      {!loadError&&(!complete||filtered.length>shown)&&<button className="btn btn-ghost" disabled={loading||loadingMore} onClick={()=>setShown(n=>n+50)}>{loadingMore?'Loading…':'Show more books'}</button>}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={`Delete “${pendingDelete?.title}”?`}

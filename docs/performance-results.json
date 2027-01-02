@@ -1,0 +1,238 @@
+{
+  "base": "7f0b29bd902ccfe8398e5609fa00a39d65bcd643",
+  "querySamples": [
+    {
+      "size": 500,
+      "oldFirstMs": 717.68,
+      "oldMoreMs": 452.01,
+      "newFirstMs": 60.9,
+      "newMoreMs": 71.45,
+      "oldDocs": 533,
+      "newDocs": 50,
+      "searchMs": 3.63,
+      "categoryMs": 54.87,
+      "linearMs": 4.52,
+      "mapMs": 0.4,
+      "duplicateReadCalls": 5,
+      "dedupReadCalls": 1
+    },
+    {
+      "size": 1000,
+      "oldFirstMs": 633.17,
+      "oldMoreMs": 342.77,
+      "newFirstMs": 94,
+      "newMoreMs": 111.01,
+      "oldDocs": 1033,
+      "newDocs": 50,
+      "searchMs": 4.81,
+      "categoryMs": 79.16,
+      "linearMs": 9.25,
+      "mapMs": 0.58,
+      "duplicateReadCalls": 5,
+      "dedupReadCalls": 1
+    },
+    {
+      "size": 5000,
+      "oldFirstMs": 89.74,
+      "oldMoreMs": 1054.89,
+      "newFirstMs": 285.03,
+      "newMoreMs": 298.55,
+      "oldDocs": 5033,
+      "newDocs": 50,
+      "searchMs": 19.71,
+      "categoryMs": 113,
+      "linearMs": 45.47,
+      "mapMs": 1.91,
+      "duplicateReadCalls": 5,
+      "dedupReadCalls": 1
+    },
+    {
+      "size": 10000,
+      "oldFirstMs": 806.65,
+      "oldMoreMs": 2695.74,
+      "newFirstMs": 716.22,
+      "newMoreMs": 843.56,
+      "oldDocs": 10033,
+      "newDocs": 50,
+      "searchMs": 38.33,
+      "categoryMs": 382.69,
+      "linearMs": 132.98,
+      "mapMs": 10.99,
+      "duplicateReadCalls": 5,
+      "dedupReadCalls": 1
+    }
+  ],
+  "browserSamples": [
+    {
+      "size": 500,
+      "variant": "before",
+      "firstMs": 1381.47,
+      "initial": 24,
+      "coverMs": 1622.55,
+      "visibleCovers": 1,
+      "moreMs": 1868.56,
+      "heapBytes": 10076020,
+      "nodes": 2255,
+      "layoutMs": 176.84,
+      "scriptMs": 335.58,
+      "searchMs": 224.34
+    },
+    {
+      "size": 500,
+      "variant": "after",
+      "firstMs": 792.44,
+      "initial": 24,
+      "coverMs": 919.74,
+      "visibleCovers": 1,
+      "moreMs": 216.38,
+      "heapBytes": 8231184,
+      "nodes": 2251,
+      "layoutMs": 69.09,
+      "scriptMs": 236.14,
+      "searchMs": 1184.41
+    },
+    {
+      "size": 1000,
+      "variant": "before",
+      "firstMs": 1157.17,
+      "initial": 24,
+      "coverMs": 1206.22,
+      "visibleCovers": 1,
+      "moreMs": 940.67,
+      "heapBytes": 13893484,
+      "nodes": 2254,
+      "layoutMs": 92.85,
+      "scriptMs": 207.15,
+      "searchMs": 62.1
+    },
+    {
+      "size": 1000,
+      "variant": "after",
+      "firstMs": 448.34,
+      "initial": 24,
+      "coverMs": 513.64,
+      "visibleCovers": 1,
+      "moreMs": 119.27,
+      "heapBytes": 8182896,
+      "nodes": 2251,
+      "layoutMs": 62.69,
+      "scriptMs": 141.48,
+      "searchMs": 1061.22
+    },
+    {
+      "size": 5000,
+      "variant": "before",
+      "firstMs": 624.67,
+      "initial": 24,
+      "coverMs": 699.17,
+      "visibleCovers": 1,
+      "moreMs": 1599.82,
+      "heapBytes": 44881512,
+      "nodes": 2250,
+      "layoutMs": 59.76,
+      "scriptMs": 303.5,
+      "searchMs": 145.63
+    },
+    {
+      "size": 5000,
+      "variant": "after",
+      "firstMs": 617.22,
+      "initial": 24,
+      "coverMs": 668.49,
+      "visibleCovers": 1,
+      "moreMs": 165.94,
+      "heapBytes": 8237468,
+      "nodes": 2251,
+      "layoutMs": 58.59,
+      "scriptMs": 145.73,
+      "searchMs": 2643.81
+    },
+    {
+      "size": 10000,
+      "variant": "after",
+      "firstMs": 1237.06,
+      "initial": 24,
+      "coverMs": 1314.31,
+      "visibleCovers": 1,
+      "moreMs": 273.56,
+      "heapBytes": 8243788,
+      "nodes": 2251,
+      "layoutMs": 124.08,
+      "scriptMs": 184.24,
+      "searchMs": 8929.36
+    }
+  ],
+  "baselineBrowser10000": "Timed out at 30 seconds waiting for 48 cards. No completed baseline browser sample.",
+  "intermediate10000FullSearch": "Unbounded live full search timed out. Replaced with 500-row live pages.",
+  "circulation": [
+    {
+      "variant": "before",
+      "timings": [
+        {
+          "requestMs": 948.32,
+          "issueMs": 266.26,
+          "updateMs": 102.3,
+          "returnMs": 116.02
+        },
+        {
+          "requestMs": 82.65,
+          "issueMs": 101.92,
+          "updateMs": 43.18,
+          "returnMs": 81.93
+        },
+        {
+          "requestMs": 60.92,
+          "issueMs": 200.58,
+          "updateMs": 21.44,
+          "returnMs": 92.78
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "timings": [
+        {
+          "requestMs": 131.49,
+          "issueMs": 268.39,
+          "updateMs": 41.24,
+          "returnMs": 91.78
+        },
+        {
+          "requestMs": 79.64,
+          "issueMs": 198.65,
+          "updateMs": 55.53,
+          "returnMs": 118.36
+        },
+        {
+          "requestMs": 74.15,
+          "issueMs": 183.75,
+          "updateMs": 24.66,
+          "returnMs": 97.07
+        }
+      ]
+    }
+  ],
+  "bundles": {
+    "before": {
+      "initialRaw": 901058,
+      "initialGzip": 273811,
+      "allRaw": 995648,
+      "allGzip": 308161
+    },
+    "after": {
+      "initialRaw": 906681,
+      "initialGzip": 275888,
+      "allRaw": 1004463,
+      "allGzip": 311770
+    }
+  },
+  "tests": {
+    "application": 148,
+    "rules": 16,
+    "responsive": "320\u20131440px passed",
+    "pwa": "passed",
+    "filterBrowser": "500,1000,5000 passed",
+    "liveCursor10000": "passed",
+    "completeSearch10000": "passed"
+  }
+}

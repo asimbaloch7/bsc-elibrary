@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
 import { EMPTY_QUERY } from '../lib/liveQueryStore.js';
 import { watchMembers } from '../services/users';
 import { libraryError } from '../lib/firestoreErrors.js';
@@ -26,4 +26,24 @@ export function useMemberDirectory() {
     error: error ? libraryError(error) : '',
     retry,
   };
+}
+
+// Demand is separate from the stable query key, so the next page never
+// starts a duplicate growing-limit listener or abandons earlier live rows.
+export function usePagedSessionQuery(key, watch, count, enabled=true) {
+  const result = useSessionQuery(key, watch, enabled);
+  const ensure = result.values?.[3];
+  useEffect(() => { ensure?.(count); }, [ensure, count]);
+  return result;
+}
+
+export function useSessionReads() {
+ const store=useContext(SessionDataContext);
+ if(!store)throw Error('SessionDataProvider missing');
+ return store.read;
+}
+export function useSessionCover() {
+ const store=useContext(SessionDataContext);
+ if(!store)throw Error('SessionDataProvider missing');
+ return store.acquireCover;
 }

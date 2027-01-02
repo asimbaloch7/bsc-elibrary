@@ -1,9 +1,10 @@
+import {createReadRegistry} from './readRegistry.js';
 // A private, session-local store. Only subscribed queries start network work.
 // Keep a small number of live listeners briefly during route transitions.
 export const EMPTY_QUERY = Object.freeze({ status: 'loading', values: null, error: null });
 
 export function createLiveQueryStore({ idleMs = 15000, maxIdle = 6 } = {}) {
-  const entries = new Map();
+  const entries = new Map(), reads = createReadRegistry();
 
   function stop(entry) {
     entry.generation++;
@@ -41,6 +42,7 @@ export function createLiveQueryStore({ idleMs = 15000, maxIdle = 6 } = {}) {
   }
 
   return {
+    read: reads.read,
     snapshot(key) {
       return entries.get(key)?.snapshot ?? EMPTY_QUERY;
     },
@@ -86,6 +88,7 @@ export function createLiveQueryStore({ idleMs = 15000, maxIdle = 6 } = {}) {
       start(entry);
     },
     clear() {
+      reads.clear();
       for (const [key, entry] of entries) remove(key, entry);
     },
   };

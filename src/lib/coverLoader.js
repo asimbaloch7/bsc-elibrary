@@ -3,29 +3,29 @@
 // their read starts. Keys include the signed-in user's UID and cover version.
 export function createCoverLoader(readCover,{maxConcurrent=4,maxCached=48}={}){
  const cache=new Map(),pending=new Map(),queue=[];
- let running=0;
+ let running=0,generation=0;
  function drain(){
   while(running<maxConcurrent&&queue.length){
    const entry=queue.shift();
    entry.started=true;running++;
    Promise.resolve().then(()=>readCover(entry.id,entry.version)).then(value=>{
-    if(value){
+    if(value&&entry.generation===generation){
      cache.set(entry.key,value);
      if(cache.size>maxCached)cache.delete(cache.keys().next().value);
     }
     finish();entry.resolve(value);
    },error=>{finish();entry.reject(error);});
-   function finish(){pending.delete(entry.key);running--;drain();}
+   function finish(){if(pending.get(entry.key)===entry)pending.delete(entry.key);running--;drain();}
   }
  }
- return function acquire(key,id,version,{priority=false}={}){
+ function acquire(key,id,version,{priority=false}={}){
   if(cache.has(key)){
    const value=cache.get(key);cache.delete(key);cache.set(key,value);
    return {promise:Promise.resolve(value),release:()=>{}};
   }
   let entry=pending.get(key);
   if(!entry){
-   entry={key,id,version,users:0,started:false};
+   entry={key,id,version,users:0,started:false,generation};
    entry.promise=new Promise((resolve,reject)=>{entry.resolve=resolve;entry.reject=reject;});
    pending.set(key,entry);
    if(priority)queue.unshift(entry);else queue.push(entry);
@@ -38,7 +38,14 @@ export function createCoverLoader(readCover,{maxConcurrent=4,maxCached=48}={}){
   return {promise:entry.promise,release:()=>{
    if(released)return;released=true;
    if(--entry.users||entry.started)return;
-   queue.splice(queue.indexOf(entry),1);pending.delete(key);entry.resolve('');
+   const index=queue.indexOf(entry);if(index>=0)queue.splice(index,1);if(pending.get(key)===entry)pending.delete(key);entry.resolve('');
   }};
  };
+ acquire.clear=()=>{
+  generation++;
+  cache.clear();
+  for(const entry of queue.splice(0))entry.resolve('');
+  pending.clear();
+ };
+ return acquire;
 }

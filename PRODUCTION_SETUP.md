@@ -264,3 +264,18 @@ The existing request email continues independently. Staff self-loans do not gene
 - Subscriptions use the device endpoint, browser keys, account ID, role and a random binding. Alerts omit names and book titles. Taps open only the two protected routes. The worker checks local consent again on receipt and tap. Sign-out removes local consent first and attempts remote revocation. An account can register up to five devices. The app refreshes registrations on visits after seven days. They expire after 90 days without renewal. The scheduled Worker cleans up expired subscriptions and day-old delivery receipts. Never log endpoints, tokens, private keys or message contents.
 - Run `npm run check` and the two Chromium scripts from Library CI. The push tests use fake providers and a captured notification display call. The Firestore emulator verifies the server-only collections.
 - For an end-to-end check, use separate test accounts and two phones on staging. Enable notifications on both and close the secretary's app. Request a test book, confirm one alert plus the existing test email, and tap to review. Close the student's app, issue the book and tap the student's alert to check the due date. Repeat with a direct issue. Confirm a different student receives nothing. Check opt-out and sign-out on a shared phone. Do not use production members for test messages.
+
+## Performance optimization rollout
+
+See [the performance audit and architecture](docs/PERFORMANCE_AUDIT.md),
+[measured results](docs/PERFORMANCE_RESULTS.md), and
+[the DSA implementation guide](docs/PERFORMANCE_LEARNING_GUIDE.md).
+
+The optimized build adds the books composite index `category ASC, title ASC`
+and exempts book description from indexing. No client access rules or production
+data migration changes. Before release, deploy the reviewed index configuration
+and confirm the new composite is Enabled in the Firestore console. Existing
+indexed queries remain supported. If the new category index is still building,
+the app can use its safe single-field category fallback. The emulator verifies
+authorization and query semantics but cannot certify deployed index readiness.
+Keep main and production unchanged until review and test gates have passed.

@@ -1,12 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo,useRef, useState } from 'react';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
-import { useSessionQuery } from '../context/sessionData.js';
+import { usePagedSessionQuery } from '../context/sessionData.js';
 import { useToast } from '../context/ToastContext';
 import {libraryError} from '../lib/firestoreErrors.js';
 import { formatDate } from '../lib/dates';
-import { returnBook, renewBook, subscribeToBorrows, withEffectiveStatus } from '../services/borrows';
+import { returnBook, renewBook, watchBorrowPages, withEffectiveStatus } from '../services/borrows';
 
 const EMPTY_ROWS = [];
 const FILTERS = [
@@ -20,14 +20,17 @@ const FILTERS = [
 
 export function AdminActivity() {
   const toast = useToast();
+  const actionLock=useRef(false);
   const [filter, setFilter] = useState('active');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
   const [size,setSize] = useState(50);
-  const watch = useCallback((next, fail) => subscribeToBorrows(next, fail, {filter,size}), [filter,size]);
-  const query = useSessionQuery('staff:activity:' + filter + ':' + size, watch);
-  const records = query.values?.[0] ?? EMPTY_ROWS;
-  const more = Boolean(query.values?.[1]);
+  const watch = useCallback((next, fail) => watchBorrowPages(next, fail, filter), [filter]);
+  const query = usePagedSessionQuery('staff:activity:' + filter, watch,size);
+  const loaded = query.values?.[0] ?? EMPTY_ROWS;
+  const records = useMemo(()=>loaded.slice(0,size),[loaded,size]);
+  const more = loaded.length>size||Boolean(query.values?.[1]);
+  const loadingMore = Boolean(query.values?.[4]);
   const fallback = Boolean(query.values?.[2]);
   const loading = query.status === 'loading';
   const error = query.error ? libraryError(query.error) : '';
@@ -44,6 +47,7 @@ export function AdminActivity() {
   }, [records, filter, search]);
 
   async function handleReturn(recordId,condition='returned') {
+    if(actionLock.current)return;actionLock.current=true;
     setBusyId(recordId);
     try {
       await returnBook(recordId,condition);
@@ -51,11 +55,11 @@ export function AdminActivity() {
     } catch (error) {
       toast.error(error.message);
     } finally {
-      setBusyId('');
+      actionLock.current=false;setBusyId('');
     }
   }
 
-  async function handleRenew(recordId){const value=window.prompt('Additional loan days (1–365)','14');if(value===null)return;setBusyId(recordId);try{await renewBook(recordId,Number(value));toast.success('Due date extended.');}catch(e){toast.error(e.message);}finally{setBusyId('');}}
+  async function handleRenew(recordId){const value=window.prompt('Additional loan days (1–365)','14');if(value===null||actionLock.current)return;actionLock.current=true;setBusyId(recordId);try{await renewBook(recordId,Number(value));toast.success('Due date extended.');}catch(e){toast.error(e.message);}finally{actionLock.current=false;setBusyId('');}}
   return (
     <div className="page">
       <header className="page-header">
@@ -137,7 +141,7 @@ export function AdminActivity() {
           </table>
         </div>
       )}
-      {more&&!loading&&!error&&<button className="btn btn-ghost" onClick={()=>setSize(n=>n+50)}>Load 50 more records</button>}
+      {more&&!loading&&!error&&<button className="btn btn-ghost" disabled={loadingMore} onClick={()=>setSize(n=>n+50)}>{loadingMore?'Loading…':'Load 50 more records'}</button>}
     </div>
   );
 }
