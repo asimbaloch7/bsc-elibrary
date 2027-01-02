@@ -19,11 +19,44 @@ export function validEndpoint(value) {
     host.endsWith('.push.apple.com') || host.endsWith('.notify.windows.com');
 }
 
-export async function manageDevice(store, caller, body, now = Date.now()) {
-  const { uid, role, email } = caller;
-  if (body.action !== 'unsubscribe' && role !== 'student' &&
-    !(role === 'secretary' && email && email === store.config.secretary))
+export function requireAlertsRole(store, caller) {
+  if (caller.role !== 'student' &&
+      !(caller.role === 'secretary' && caller.email && caller.email === store.config.secretary))
     throw new ApiError(403, 'Alerts are available to students and the designated Education Secretary.');
+}
+
+function matchesDevice(doc, caller, body) {
+  return doc && field(doc, 'uid') === caller.uid && field(doc, 'role') === caller.role &&
+    field(doc, 'binding') === body.binding && field(doc, 'endpoint') === body.subscription.endpoint;
+}
+
+export async function registeredDevice(store, caller, body, now) {
+  requireAlertsRole(store, caller);
+  if (!validEndpoint(body.subscription?.endpoint) || typeof body.binding !== 'string' ||
+      !/^[\w-]{36}$/.test(body.binding)) throw invalid();
+  const path = 'libraryPushDevices/' + await digest(body.subscription.endpoint);
+  const doc = await store.get(path);
+  if (!matchesDevice(doc, caller, body) || !(millis(doc, 'expiresAt') > now)) return null;
+  // The local browser's subscription must use the currently configured VAPID key.
+  const keys = await pushKeys(store);
+  if (!keys || keys.publicKey !== body.publicKey ||
+      field(doc, 'auth') !== body.subscription.keys?.auth ||
+      field(doc, 'p256dh') !== body.subscription.keys?.p256dh) return null;
+  return { doc, path, keys };
+}
+
+export async function manageDevice(store, caller, body, now = Date.now()) {
+  const { uid, role } = caller;
+  if (body.action !== 'unsubscribe') requireAlertsRole(store, caller);
+  if (body.action === 'status') {
+    const registration = await registeredDevice(store, caller, body, now);
+    if (!registration) return { enabled: false };
+    const { doc } = registration;
+    return {
+      enabled: field(doc, 'lastDeliveryResult') !== 'rejected',
+      renew: millis(doc, 'expiresAt') <= now + deviceLifetime - 7 * 86400000,
+    };
+  }
   if (body.action === 'key') return { publicKey: (await pushKeys(store, true)).publicKey };
 
   const subscription = body.subscription;
@@ -49,8 +82,10 @@ export async function manageDevice(store, caller, body, now = Date.now()) {
     if (devices.filter(device => millis(device, 'expiresAt') > now).length >= deviceLimit)
       throw new ApiError(409, 'Turn off alerts on another device first. You can use up to five devices.');
   }
-  const same = previous && field(previous, 'binding') === body.binding && field(previous, 'role') === role;
+  const same = previous && matchesDevice(previous, caller, body) &&
+    field(previous, 'auth') === keys.auth && field(previous, 'p256dh') === keys.p256dh;
   const saved = await store.save(path, {
+    ...(same ? previous.fields : {}),
     uid: str(uid), role: str(role), endpoint: str(endpoint), auth: str(keys.auth), p256dh: str(keys.p256dh),
     binding: str(body.binding), enabledAt: same ? previous.fields.enabledAt : time(now),
     expiresAt: time(now + deviceLifetime),

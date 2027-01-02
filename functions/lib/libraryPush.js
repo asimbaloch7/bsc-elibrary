@@ -1,6 +1,6 @@
 import { buildPushPayload } from '@block65/webcrypto-web-push';
-import { active, field, validUid } from './accountDeletion.js';
-import { deviceLimit, validEndpoint } from './pushDevices.js';
+import { active, ApiError, field, validUid } from './accountDeletion.js';
+import { deviceLimit, registeredDevice, validEndpoint } from './pushDevices.js';
 import { digest, docId, millis, normalEmail, pushConfig, pushKeys, pushStore, str, time } from './pushStore.js';
 
 const windowMs = 20 * 60_000;
@@ -41,15 +41,53 @@ export async function sendToDevice(device, message, keys, fetcher = fetch) {
   const endpoint = field(device, 'endpoint');
   if (!validEndpoint(endpoint)) return 'expired';
   const subscription = { endpoint, keys: { p256dh: field(device, 'p256dh'), auth: field(device, 'auth') } };
-  const payload = await buildPushPayload({
-    data: { ...message, binding: field(device, 'binding') },
-    options: { ttl: 1800, urgency: 'high', topic: message.tag },
-  }, subscription, keys);
+  let payload;
+  try {
+    payload = await buildPushPayload({
+      data: { ...message, binding: field(device, 'binding') },
+      options: { ttl: 1800, urgency: 'high', topic: message.tag },
+    }, subscription, keys);
+  } catch {
+    console.warn('Library push payload could not be built.');
+    return 'rejected';
+  }
   const response = await fetcher(endpoint, { ...payload, redirect: 'error', signal: AbortSignal.timeout(8000) });
   if (response.ok) return 'sent';
+  console.warn('Library push provider response:', response.status);
   if ([404, 410].includes(response.status)) return 'expired';
   if (response.status === 429 || response.status >= 500) return 'retry';
   return 'rejected';
+}
+
+// Use the exact document version attempted. A concurrent opt-out, repair or
+// account change must never be overwritten by a delayed provider response.
+async function recordDelivery(store, device, result, now) {
+  try {
+    if (result === 'expired') await store.remove(device);
+    else await store.save(devices + '/' + docId(device), {
+      ...device.fields, lastDeliveryResult: str(result), lastDeliveryAt: time(now),
+    }, device);
+  } catch {
+    // A telemetry failure must not cause a duplicate notification.
+    console.warn('Library push delivery status could not be saved.');
+  }
+}
+
+// Explicit, rate-limited phone test; only the signed-in member's confirmed
+// subscription is eligible. Never accept arbitrary outbound destinations.
+export async function testDevicePush(store, caller, body, { now = Date.now(), send = sendToDevice } = {}) {
+  const registered = await registeredDevice(store, caller, body, now);
+  if (!registered) return { result: 'repair' };
+  const { doc, path, keys } = registered;
+  if (millis(doc, 'lastTestAt') > now - 60_000)
+    throw new ApiError(429, 'Wait one minute before sending another test notification.');
+  const claimed = await store.save(path, { ...doc.fields, lastTestAt: time(now) }, doc);
+  if (!claimed) throw new ApiError(409, 'Device settings changed. Try again.');
+  let result;
+  try { result = await send(claimed, { kind: 'test', tag: (await digest(path + '/' + now)).slice(0, 32) }, keys); }
+  catch { result = 'unknown'; }
+  await recordDelivery(store, claimed, result, now);
+  return { result };
 }
 
 // Delivery is independent of both the circulation transaction and the email
@@ -61,16 +99,25 @@ export async function deliverPush(store, event, { now = Date.now(), send = sendT
   const previous = await store.get(path);
   if (previous && !(millis(previous, 'retryAt') <= now)) return;
   const uid = await recipient(store, event);
-  if (!uid) return;
+  if (!uid) {
+    console.info('Library push skipped: no active recipient.', event.kind);
+    return;
+  }
   const role = event.kind === 'request' ? 'secretary' : 'student';
   const finished = new Set(JSON.parse(field(previous, 'finished') || '[]'));
   const rows = await store.list(devices, 'uid', 'EQUAL', str(uid), deviceLimit + 1);
   const targets = rows.filter(d => field(d, 'uid') === uid && field(d, 'role') === role &&
     millis(d, 'enabledAt') <= event.at && millis(d, 'expiresAt') > now &&
     !finished.has(docId(d))).slice(0, deviceLimit);
-  if (!targets.length) return;
+  if (!targets.length) {
+    console.info('Library push skipped: no eligible device.', event.kind);
+    return;
+  }
   const keys = await pushKeys(store);
-  if (!keys) return;
+  if (!keys) {
+    console.warn('Library push skipped: signing key missing.');
+    return;
+  }
   const attempt = Number(field(previous, 'attempt') || 0) + 1;
   const state = { attempt: str(String(attempt)), expiresAt: time(now + 86400000) };
   const claim = await store.save(path, state, previous);
@@ -82,11 +129,13 @@ export async function deliverPush(store, event, { now = Date.now(), send = sendT
       const result = await send(device, message, keys);
       if (result === 'retry') retry = true;
       else finished.add(docId(device));
-      if (result === 'expired') await store.remove(device);
-      if (result === 'rejected') console.warn('Library push rejected by provider.');
+      await recordDelivery(store, device, result, now);
+      if (result === 'sent') console.info('Library push accepted by provider.', event.kind);
+      if (result === 'rejected') console.warn('Library push rejected by provider.', event.kind);
     } catch {
       // An interrupted POST might have reached the device. Do not resend it.
       finished.add(docId(device));
+      await recordDelivery(store, device, 'unknown', now);
       console.warn('Library push delivery could not be confirmed.');
     }
   }));

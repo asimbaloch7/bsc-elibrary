@@ -4,7 +4,6 @@ import { pushApi } from './pushApi.js';
 const devices = () => openDB('bsc-library-alerts', 1, {
   upgrade(db) { db.createObjectStore('settings'); },
 });
-const day = 86400000;
 
 export function pushSupport() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -32,7 +31,7 @@ async function remember(device, renewing) {
   finally { db.close(); }
 }
 
-async function unlink(device, auth) {
+async function unlink(device, auth, waitForRemote = false) {
   const db = await devices();
   try {
     const tx = db.transaction('settings', 'readwrite');
@@ -42,9 +41,10 @@ async function unlink(device, auth) {
   } finally { db.close(); }
   // Remove local consent first, even if the connection has already dropped.
   if (auth?.currentUser?.uid === device.uid) {
-    void pushApi(auth, device.uid, {
+    const remote = pushApi(auth, device.uid, {
       action: 'unsubscribe', binding: device.binding, subscription: { endpoint: device.endpoint },
     }).catch(() => {});
+    if (waitForRemote) await remote;
   }
   const registration = await navigator.serviceWorker.getRegistration();
   const shown = await registration?.getNotifications?.().catch(() => []);
@@ -71,13 +71,37 @@ async function link(auth, device, sub) {
   if (auth.currentUser?.uid !== device.uid) await unlink(device, auth);
 }
 
+// An installed PWA may be controlled by a worker from before push alerts
+// existed. A registration alone does not prove the active worker supports push.
+function pushWorkerReady(registration) {
+  if (!registration?.active || typeof MessageChannel === 'undefined') return Promise.resolve(false);
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = ready => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(ready);
+    };
+    const timer = setTimeout(() => finish(false), 2500);
+    channel.port1.onmessage = event => finish(event.data?.pushVersion === 1);
+    try { registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]); }
+    catch { channel.port2.close(); finish(false); }
+  });
+}
+
 // Called directly by the Enable button. iOS requires a user gesture.
 export async function enablePush(auth, uid, role) {
-  if (await Notification.requestPermission() !== 'granted') return 'denied';
-  const { publicKey } = await pushApi(auth, uid, { action: 'key' });
+  if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') return 'denied';
   const reg = await navigator.serviceWorker.getRegistration();
-  if (!reg?.active) throw Error('The app is still updating. Close and reopen it, then try again.');
+  if (!await pushWorkerReady(reg)) return 'updating';
+  const { publicKey } = await pushApi(auth, uid, { action: 'key' });
   const applicationServerKey = Uint8Array.from(atob(publicKey.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+  if (auth.currentUser?.uid !== uid) throw Error('Your account changed. Try again.');
+  // Remove the old server registration as well as the browser subscription.
+  // Repairing a phone repeatedly should not fill the five-device allowance.
+  const previous = await localDevice();
+  if (previous) await unlink(previous, auth, true);
+  if (auth.currentUser?.uid !== uid) throw Error('Your account changed. Try again.');
   const existing = await reg.pushManager.getSubscription();
   if (existing) await existing.unsubscribe();
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
@@ -85,6 +109,13 @@ export async function enablePush(auth, uid, role) {
   try { await link(auth, device, sub); }
   catch (error) { await sub.unsubscribe().catch(() => {}); throw error; }
   return 'enabled';
+}
+
+function deviceRequest(action, device, sub) {
+  const key = sub.options?.applicationServerKey;
+  const publicKey = key ? btoa(String.fromCharCode(...new Uint8Array(key)))
+    .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '') : '';
+  return { action, binding: device.binding, publicKey, subscription: sub.toJSON() };
 }
 
 export async function pushState(auth, uid, role) {
@@ -100,17 +131,33 @@ export async function pushState(auth, uid, role) {
     return 'off';
   }
   const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager?.getSubscription();
-  if (!sub || sub.endpoint !== device.endpoint) {
-    await unlink(device, auth);
-    return 'off';
+  // A worker may still be activating after an update. Keep the account's
+  // consent instead of deleting it because the worker is temporarily absent.
+  if (!await pushWorkerReady(reg)) return 'updating';
+  if (!navigator.onLine) return 'unverified';
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub || sub.endpoint !== device.endpoint) return 'repair';
+  try {
+    const status = await pushApi(auth, uid, deviceRequest('status', device, sub));
+    if (!status.enabled) return 'repair';
+    if (status.renew) await link(auth, device, sub);
+    if (auth.currentUser?.uid !== uid || (await localDevice())?.binding !== device.binding) return 'off';
+    return 'enabled';
+  } catch {
+    // An outage is not evidence that the server still has this subscription.
+    // Preserve consent and show an honest state with an opt-out control.
+    return 'unverified';
   }
-  if (Date.now() - device.syncedAt > 7 * day && navigator.onLine) {
-    try { await link(auth, device, sub); }
-    catch {
-      // Preserve the opt-out control during a temporary server outage.
-      if (Date.now() - device.syncedAt >= 90 * day) return 'off';
-    }
-  }
-  return 'enabled';
+}
+
+export async function testPush(auth, uid, role) {
+  const device = await localDevice();
+  if (device?.uid !== uid || device?.role !== role || pushSupport() !== 'available' ||
+      Notification.permission !== 'granted') return 'repair';
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!await pushWorkerReady(reg)) return 'updating';
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub || sub.endpoint !== device.endpoint) return 'repair';
+  const { result } = await pushApi(auth, uid, deviceRequest('test', device, sub));
+  return result;
 }

@@ -21,7 +21,22 @@ export async function verifyPush(context, page, cdp, root) {
     self.registration.showNotification = async (title, options) => self.notices.push({ title, ...options });
     self.visited = [];
     self.clients.openWindow = async url => self.visited.push(url);
+    self.clients.matchAll = async () => []; // The synthetic click has no user-activation to focus an existing window.
   });
+  const capabilities = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 3000);
+      channel.port1.onmessage = event => {
+        clearTimeout(timeout);
+        channel.port1.close();
+        resolve(event.data);
+      };
+      registration.active.postMessage({ type: 'bsc-push-capabilities' }, [channel.port2]);
+    });
+  });
+  assert.deepEqual(capabilities, { pushVersion: 1 });
   const binding = 'device-one';
   async function consent(value) {
     await page.evaluate(binding => new Promise((resolve, reject) => {
@@ -61,19 +76,23 @@ export async function verifyPush(context, page, cdp, root) {
   await deliver('unsupported', binding);
   await deliver('request', binding);
   await deliver('issue', binding);
-  for (let n = 0; n < 80 && await worker.evaluate(() => self.notices.length) < 2; n++) {
+  await deliver('test', binding);
+  for (let n = 0; n < 80 && await worker.evaluate(() => self.notices.length) < 3; n++) {
     await page.waitForTimeout(50);
   }
   const notices = await worker.evaluate(() => self.notices);
-  assert.deepEqual(notices.map(item => item.title).sort(), ['Book issued to you', 'New book request']);
+  assert.deepEqual(notices.map(item => item.title).sort(), ['Book issued to you', 'Library notification test', 'New book request']);
   const request = notices.findIndex(item => item.data.kind === 'request');
   const issue = notices.findIndex(item => item.data.kind === 'issue');
   assert.match(notices[issue].body, /My books/);
   assert.deepEqual(await click(request), [root + 'admin/requests']);
   const destinations = [root + 'admin/requests', root + 'my-books'];
   assert.deepEqual(await click(issue), destinations);
+  const test = notices.findIndex(item => item.data.kind === 'test');
+  destinations.push(root);
+  assert.deepEqual(await click(test), destinations);
   await consent(null);
   assert.deepEqual(await click(issue), destinations);
   await cdp.send('ServiceWorker.disable');
-  console.log('Both device alerts, account binding and protected tap destinations passed.');
+  console.log('Issue, request and test alerts, account binding and protected tap destinations passed.');
 }
