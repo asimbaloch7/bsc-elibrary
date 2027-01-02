@@ -24,7 +24,7 @@ const Dashboard=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m
 const Members=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Members})));
 const Categories=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Categories})));
 const Reports=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Reports})));
-const Profile=lazy(()=>import('./pages/LibraryManagement').then(m=>({default:m.Profile})));
+const Profile=lazy(()=>import('./pages/Profile').then(m=>({default:m.Profile})));
 
 // Keep route definitions independent of the browser history provider for regression tests.
 export function LibraryRoutes() {

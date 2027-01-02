@@ -1,4 +1,6 @@
 import {collection,doc,query,where,orderBy,limit,onSnapshot,getDocsFromServer,runTransaction,serverTimestamp,setDoc} from 'firebase/firestore';
+import {watchCursorPage} from '../lib/firestorePages.js';
+import {watchPaged} from '../lib/pagedWatch.js';
 import {auth,db} from '../lib/firebase';
 import { wakePush } from '../pwa/pushApi.js';
 import {notifyBookRequest} from '../lib/bookRequestNotification.js';
@@ -51,4 +53,10 @@ export async function resolveRequest(record,uid,status){
  if(!['cancelled','declined'].includes(status))throw Error('Invalid request decision.');
  const ref=requestRef(record.studentId,record.bookId);
  await runTransaction(db,async tx=>{const s=await tx.get(ref);assertPending(s.data(),record.studentId,record.bookId,record.requestedAt);tx.update(ref,{status,decidedAt:serverTimestamp(),decidedBy:uid});});
+}
+
+export function watchRequestPages(next,fail,{uid=null,size=20}={}){
+ const scope=query(collection(db,'bookRequests'),uid?where('studentId','==',uid):where('status','==','pending'),orderBy('requestedAt',uid?'desc':'asc'));
+ return watchPaged((cursor,count,ok,error)=>watchCursorPage(scope,['requestedAt'],cursor,count,ok,error),
+   (count,ok,error)=>subscribeRequests(ok,error,{uid,size:count}),size,next,fail);
 }

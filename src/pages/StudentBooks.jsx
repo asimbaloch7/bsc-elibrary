@@ -3,20 +3,21 @@ import { Link } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
-import { useSessionQuery } from '../context/sessionData.js';
+import { useSessionQuery, usePagedSessionQuery,useSessionReads } from '../context/sessionData.js';
 import {RequestList} from '../components/BookRequests';
 import {libraryError} from '../lib/firestoreErrors.js';
 import {watchReadingReset} from '../services/recordReset.js';
 import { readingProgress } from '../lib/libraryLogic.js';
 import { setReadingProgress, countStudentReadings } from '../services/library';
 import { daysUntil, formatDate } from '../lib/dates';
-import { subscribeToStudentBorrows, withEffectiveStatus } from '../services/borrows';
+import { subscribeToStudentBorrows, watchStudentHistoryPages, withEffectiveStatus } from '../services/borrows';
 
 const EMPTY_ROWS = [];
 
 export function StudentBooks() {
   const { user,isStudent } = useAuth();
   const uid = user.uid;
+  const read=useSessionReads();
   const [size,setSize] = useState(30);
   const [attempt,setAttempt] = useState(0);
   const [busy,setBusy] = useState('');
@@ -24,13 +25,14 @@ export function StudentBooks() {
   const [readCount,setReadCount] = useState(null);
   const [countError,setCountError] = useState('');
   const activeWatch = useCallback((next, fail) => subscribeToStudentBorrows(uid, next, fail), [uid]);
-  const historyWatch = useCallback((next, fail) => subscribeToStudentBorrows(uid, next, fail, {history:true,size}), [uid,size]);
+  const historyWatch = useCallback((next, fail) => watchStudentHistoryPages(uid,next,fail), [uid]);
   const activeQuery = useSessionQuery('student:active:' + uid, activeWatch);
-  const historyQuery = useSessionQuery('student:history:' + uid + ':' + size, historyWatch);
+  const historyQuery = usePagedSessionQuery('student:history:' + uid, historyWatch,size);
   const resetQuery = useSessionQuery('reading:reset', watchReadingReset);
   const records = activeQuery.values?.[0] ?? EMPTY_ROWS;
-  const closed = historyQuery.values?.[0] ?? EMPTY_ROWS;
-  const more = Boolean(historyQuery.values?.[1]);
+  const loadedHistory = historyQuery.values?.[0] ?? EMPTY_ROWS;
+  const closed = useMemo(()=>loadedHistory.slice(0,size),[loadedHistory,size]);
+  const more = loadedHistory.length>size||Boolean(historyQuery.values?.[1]);
   const loading = activeQuery.status === 'loading';
   const historyReady = historyQuery.status !== 'loading';
   const activeError = activeQuery.error ? libraryError(activeQuery.error) : '';
@@ -58,13 +60,14 @@ export function StudentBooks() {
     };
   }, [records,closed]);
 
-  useEffect(()=>{if(!user?.uid||!historyReady||historyError||resetError||resetAt===undefined)return;let active=true;setReadCount(null);countStudentReadings(user.uid,resetAt).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[user?.uid,historyReady,historyError,resetError,closed,attempt,resetAt]);
+  const newestClosed=closed[0]?.id+'|'+(closed[0]?.returnDate?.toMillis?.()||0)+'|'+closed[0]?.status;
+  useEffect(()=>{if(!uid||!historyReady||historyError||resetError||resetAt===undefined)return;let active=true;setReadCount(null);read(['readings',uid,resetAt?.toMillis?.()??null,newestClosed],()=>countStudentReadings(uid,resetAt)).then(n=>{if(active){setReadCount(n);setCountError('');}}).catch(e=>{if(active)setCountError(libraryError(e));});return()=>{active=false;};},[uid,read,historyReady,historyError,resetError,newestClosed,attempt,resetAt]);
 
   return <StudentBooksView
     current={current} history={history} loading={loading} historyReady={historyReady}
     error={error} activeError={activeError} historyError={historyError}
     countError={countError} resetError={resetError} resetAt={resetAt}
-    readCount={readCount} busy={busy} more={more} onProgress={progress}
+    readCount={readCount} busy={busy} more={more} loadingMore={Boolean(historyQuery.values?.[4])} onProgress={progress}
     onRetry={retry} onLoadMore={()=>setSize(n=>n+30)}
     requests={isStudent?<RequestList/>:null}
   />;
@@ -75,7 +78,7 @@ export function StudentBooks() {
 export function StudentBooksView({
   current=[], history=[], loading=false, historyReady=true,
   error='', activeError='', historyError='', countError='', resetError='',
-  resetAt, readCount=null, busy='', more=false, onProgress, onRetry, onLoadMore, requests
+  resetAt, readCount=null, busy='', more=false, loadingMore=false, onProgress, onRetry, onLoadMore, requests
 }) {
   const progressText=record=>resetAt===undefined||resetError?'—':readingProgress(record,resetAt)+'%';
   const control=record=>{
@@ -163,7 +166,7 @@ export function StudentBooksView({
             ))}
           </ul>
         )}
-        {more&&historyReady&&!historyError&&<button className="btn btn-ghost" onClick={onLoadMore}>Load more history</button>}
+        {more&&historyReady&&!historyError&&<button className="btn btn-ghost" disabled={loadingMore} onClick={onLoadMore}>{loadingMore?'Loading…':'Load more history'}</button>}
       </section>
     </div>
   );

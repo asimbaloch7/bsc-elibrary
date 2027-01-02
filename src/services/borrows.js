@@ -12,6 +12,8 @@ import {
   orderBy,
   limit,
 } from 'firebase/firestore';
+import {watchCursorPage} from '../lib/firestorePages.js';
+import {watchPaged} from '../lib/pagedWatch.js';
 import { wakePush } from '../pwa/pushApi.js';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
 import { addDays, getEffectiveStatus } from '../lib/dates';
@@ -37,6 +39,19 @@ export function subscribeToBorrows(onChange,onError,{filter='active',size=50}={}
   listenFallback:(ok,fail)=>onSnapshot(query(scope,limit(FALLBACK_MAX+1)),{includeMetadataChanges:true},s=>ok(s.docs.map(mapDoc),s.metadata.fromCache),fail),
   select:rows=>selectActivity(rows,{filter,size}),next:onChange,error:onError
  });
+}
+export function watchBorrowPages(next,fail,filter='active'){
+ const constraints=filter==='all'?[]:[where('status','==',filter==='active'||filter==='overdue'?'borrowed':filter)];
+ const field=filter==='overdue'?'dueDate':'borrowDate';
+ if(filter==='overdue')constraints.push(where('dueDate','<',Timestamp.now()));
+ const source=query(collection(db,'borrowRecords'),...constraints,orderBy(field,filter==='overdue'?'asc':'desc'));
+ return watchPaged((cursor,size,ok,error)=>watchCursorPage(source,[field],cursor,size,ok,error),
+   (size,ok,error)=>subscribeToBorrows(ok,error,{filter,size}),50,next,fail);
+}
+export function watchStudentHistoryPages(uid,next,fail){
+ const source=query(collection(db,'borrowRecords'),where('studentId','==',uid),where('returnDate','>',Timestamp.fromMillis(0)),orderBy('returnDate','desc'));
+ return watchPaged((cursor,size,ok,error)=>watchCursorPage(source,['returnDate'],cursor,size,ok,error),
+   (size,ok,error)=>subscribeToStudentBorrows(uid,ok,error,{history:true,size}),30,next,fail);
 }
 export function subscribeToBookBorrows(bookId, onChange, onError) {
   const borrowsQuery = query(

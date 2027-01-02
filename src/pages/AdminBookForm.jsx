@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect,useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUpload } from '../components/ImageUpload';
 import { LoadingSpinner } from '../components/LoadingSpinner';
@@ -9,7 +9,7 @@ import {useCategories} from '../context/CategoriesContext';
 import {useCatalogPeek,useLibraryBooks} from '../context/BooksContext';
 import {UNCATEGORIZED} from '../lib/categoryLogic.js';
 import { createBook, getBook, updateBook } from '../services/books';
-import {findBookDuplicate,sameBookIdentity,DuplicateBookError} from '../lib/bookIdentity.js';
+import {createBookIdentityIndex,sameBookIdentity,DuplicateBookError} from '../lib/bookIdentity.js';
 import {validateBookInput} from '../lib/bookEditing.js';
 
 const emptyForm = {
@@ -37,15 +37,17 @@ export function AdminBookForm() {
   const [busy, setBusy] = useState(false);
   const submission = useRef(false);
   const [saveError,setSaveError]=useState('');
-  const {books:catalog}=useLibraryBooks(true);
+  const {books:catalog}=useLibraryBooks(true,{enabled:Boolean(form.title.trim()&&form.author.trim()&&(!isEdit||(existing&&!sameBookIdentity(form,existing))))});
+  const findDuplicate=useMemo(()=>createBookIdentityIndex(catalog),[catalog]);
   const duplicate=(!isEdit||(existing&&!sameBookIdentity(form,existing)))
-    ? findBookDuplicate(catalog,form,bookId) : null;
+    ? findDuplicate(form,bookId) : null;
 
   useEffect(() => {
     setFile(null);setProgress(0);setExisting(null);setForm(emptyForm);setLoading(isEdit);
     if (!isEdit) return undefined;
     let active = true;
-    const cached=peekCatalog().books.find(book=>book.id===bookId&&!book.archived);
+    const found=peekCatalog().byId.get(bookId);
+    const cached=found&&!found.archived?found:null;
     (cached?Promise.resolve(cached):getBook(bookId)).then((book) => {
       if (!active) return;
       if (!book) {

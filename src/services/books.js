@@ -1,14 +1,63 @@
-import {collection,doc,getDoc,getDocsFromServer,onSnapshot,orderBy,query,limit,serverTimestamp,runTransaction,updateDoc} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocsFromServer,onSnapshot,orderBy,query,where,serverTimestamp,runTransaction,updateDoc} from 'firebase/firestore';
+import {createCursorPages} from '../lib/cursorPages.js';
+import {watchPaged} from '../lib/pagedWatch.js';
+import {isMissingIndex} from '../lib/firestoreErrors.js';
+import {watchCursorPage} from '../lib/firestorePages.js';
 import {db} from '../lib/firebase';import {mapDoc} from './users';import {inventory} from '../lib/libraryLogic.js';import {validateBookInput,planBookEdit,bookTransactionPatch,saveBookEdit} from '../lib/bookEditing.js';
 import {assertNoBookDuplicate,reserveBookIdentity,sameBookIdentity} from '../lib/bookIdentity.js';
-export function subscribeToBooks(next,error,includeArchived=false,max=null){
- const cache=new Map();
- const source=query(collection(db,'books'),orderBy('title'),...(max?[limit(max)]:[]));
- return onSnapshot(source,{includeMetadataChanges:true},s=>{
-  for(const change of s.docChanges()){if(change.type==='removed')cache.delete(change.doc.id);else cache.set(change.doc.id,mapDoc(change.doc));}
-  if(s.metadata.fromCache||s.metadata.hasPendingWrites)return;
-  next(s.docs.map(d=>cache.get(d.id)).filter(b=>includeArchived||!b.archived),{complete:max===null||s.size<max});
- },error);
+// Complete substring results require all metadata, but one giant live
+// snapshot may time out on a large collection. Use bounded live slices and
+// report incomplete state until the last cursor is confirmed.
+const SEARCH_BATCH=500;
+function watchComplete(source,fields,next,error,include=()=>true){
+ const pages=createCursorPages((cursor,size,ok,fail)=>watchCursorPage(source,fields,cursor,size,ok,fail),{pageSize:SEARCH_BATCH});
+ const off=pages.observe(()=>{
+  const state=pages.getSnapshot();
+  if(state.error)error(state.error);
+  else if(!state.loading)next(state.rows.filter(include),{complete:state.complete});
+ });
+ pages.ensure(Number.MAX_SAFE_INTEGER);pages.start();
+ return ()=>{off();pages.dispose();};
+}
+export function subscribeToBooks(next,error,includeArchived=false){
+ return watchComplete(query(collection(db,'books'),orderBy('title')),['title'],next,error,b=>includeArchived||!b.archived);
+}
+export function watchBookPage(cursor,size,next,error){
+ return watchCursorPage(query(collection(db,'books'),orderBy('title')),['title'],cursor,size,next,error);
+}
+// An active category value is stored exactly as its stable key. Uncategorized
+// is special (also represents unknown/archived values) and uses global search.
+export function watchCategoryBooks(category, full, next, error){
+ const scoped=query(collection(db,'books'),where('category','==',category));
+ const all=(ok,fail)=>onSnapshot(scoped,{includeMetadataChanges:true},snapshot=>{
+  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+  const rows=snapshot.docs.map(mapDoc).filter(row=>!row.archived).sort((a,b)=>a.title<b.title?-1:a.title>b.title?1:a.id<b.id?-1:a.id>b.id?1:0);
+  ok(rows,false,true);
+ },fail);
+ if(full){
+  // A complete category search uses the same bounded cursor machinery; retain
+  // a safe single-field category fallback until the composite is enabled.
+  let fallback=null,stopped=false;
+  const stop=watchComplete(query(scoped,orderBy('title')),['title'],(rows,{complete})=>next(rows,!complete,false),err=>{
+   if(!stopped&&isMissingIndex(err))fallback=all(next,error);
+   else if(!stopped)error(err);
+  },b=>!b.archived);
+  return ()=>{stopped=true;stop();fallback?.();};
+ }
+ // Include archived rows in raw cursor pages to preserve legacy compatibility.
+ // The page store counts active rows and will request more if archives occupy slots.
+ return watchPaged((cursor,size,ok,fail)=>watchCursorPage(query(scoped,orderBy('title')),['title'],cursor,size,ok,fail),
+   (_size,ok,fail)=>all(ok,fail),24,next,error,{include:row=>!row.archived});
+}
+// Availability alone uses the existing numeric single-field index. Exact
+// category + availability uses the category listener and filters locally,
+// avoiding another composite for a comparatively small subset.
+export function watchAvailabilityBooks(availability,next,error){
+ const scoped=query(collection(db,'books'),where('availableCopies',availability==='available'?'>':'<=',0),orderBy('availableCopies'));
+ return watchComplete(scoped,['availableCopies'],(rows,{complete})=>{
+  const ordered=rows.slice().sort((a,b)=>a.title<b.title?-1:a.title>b.title?1:a.id<b.id?-1:a.id>b.id?1:0);
+  next(ordered,!complete,false);
+ },error,b=>!b.archived);
 }
 export async function getBook(id){const s=await getDoc(doc(db,'books',id));return s.exists()?mapDoc(s):null;}
 export function subscribeToBook(id,next,error){return onSnapshot(doc(db,'books',id),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)next(s.exists()&&!s.data().archived?mapDoc(s):null);},error);}

@@ -1,25 +1,25 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useCallback,useDeferredValue, useMemo,useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { SearchBar } from '../components/SearchBar';
 import { useToast } from '../context/ToastContext';
 import { LOAN_PERIOD_DAYS } from '../lib/config';
-import { matchesBookSearch } from '../services/books';
+import { matchesBookSearch,subscribeToBook } from '../services/books';
 import { issueBook } from '../services/borrows';
 import {useAuth} from '../context/AuthContext';
 import {useLibraryBooks} from '../context/BooksContext';
-import { useMemberDirectory } from '../context/sessionData.js';
-import { eligibleBorrowers } from '../lib/borrowerEligibility.js';
+import { useMemberDirectory,useSessionQuery } from '../context/sessionData.js';
+import { eligibleBorrowers,canReceiveLoan } from '../lib/borrowerEligibility.js';
 
 export function AdminIssue() {
   const toast = useToast();
+  const submission=useRef(false);
   const {user}=useAuth();
   const uid=user?.uid;
   const [params] = useSearchParams();
-  const {books,loading:initialLoading,complete,error:bookError,retry}=useLibraryBooks();
-  const loading=initialLoading||(!complete&&!bookError);
   const {rows, ready:studentsReady, error:studentError, retry:retryStudents} = useMemberDirectory();
-  const students = eligibleBorrowers(rows, uid);
+  const students = eligibleBorrowers(rows,uid);
+  const studentsById=useMemo(()=>new Map(rows.map(student=>[student.id,student])),[rows]);
   const [bookSearch, setBookSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [selectedBookId, setSelectedBookId] = useState(params.get('bookId') || '');
@@ -27,6 +27,9 @@ export function AdminIssue() {
   const [loanPeriod, setLoanPeriod] = useState(LOAN_PERIOD_DAYS);
   const [busy, setBusy] = useState(false);
   const [bookLimit,setBookLimit]=useState(30),[studentLimit,setStudentLimit]=useState(30);
+  const full=Boolean(bookSearch);
+  const {books,byId,loading:initialLoading,loadingMore,complete,error:bookError,retry}=useLibraryBooks(false,{complete:full,count:bookLimit});
+  const loading=initialLoading||(full&&!complete&&!bookError);
   const deferredBookSearch=useDeferredValue(bookSearch),deferredStudentSearch=useDeferredValue(studentSearch);
   const filteredBooks = useMemo(
     () => books.filter((book) => matchesBookSearch(book, deferredBookSearch)),
@@ -40,12 +43,16 @@ export function AdminIssue() {
     });
   }, [students, deferredStudentSearch]);
 
-  const selectedBook = books.find((book) => book.id === selectedBookId);
-  const selectedStudent = students.find((student) => student.id === selectedStudentId);
+  const watchSelected=useCallback((next,fail)=>subscribeToBook(selectedBookId,next,fail),[selectedBookId]);
+  const direct=useSessionQuery('book:'+selectedBookId,watchSelected,Boolean(selectedBookId&&!byId.has(selectedBookId)));
+  const foundBook=byId.get(selectedBookId)||direct.values?.[0];
+  const selectedBook=foundBook&&!foundBook.archived?foundBook:null;
+  const foundStudent=studentsById.get(selectedStudentId);
+  const selectedStudent=canReceiveLoan(foundStudent,uid)?foundStudent:null;
 
   async function handleIssue(event) {
     event.preventDefault();
-    if (bookError||studentError||!studentsReady||busy)return;
+    if (bookError||studentError||!studentsReady||submission.current)return;
     if (!selectedBook || !selectedStudent) {
       toast.error('Choose both a book and a borrower.');
       return;
@@ -55,6 +62,7 @@ export function AdminIssue() {
       return;
     }
 
+    submission.current=true;
     setBusy(true);
     try {
       await issueBook({
@@ -67,6 +75,7 @@ export function AdminIssue() {
     } catch (error) {
       toast.error(error.message);
     } finally {
+      submission.current=false;
       setBusy(false);
     }
   }
@@ -107,7 +116,7 @@ export function AdminIssue() {
               </label>
             ))}
           </div>
-          {filteredBooks.length>bookLimit&&<button type="button" className="btn btn-ghost" onClick={()=>setBookLimit(n=>n+30)}>More books</button>}
+          {(!complete||filteredBooks.length>bookLimit)&&<button type="button" className="btn btn-ghost" disabled={loading||loadingMore} onClick={()=>setBookLimit(n=>n+30)}>{loadingMore?'Loading…':'More books'}</button>}
         </section>
 
         <section className="panel">
