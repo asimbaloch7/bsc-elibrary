@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
+import {useOnline} from '../pwa/connection.js';
 import {useAuth} from '../context/AuthContext';
 import {useSessionQuery} from '../context/sessionData.js';
 import {subscribeRequests,resolveRequest,watchBookRequest,watchActiveBookLoan,requestBook,prepareBookRequest} from '../services/requests';
@@ -21,7 +22,8 @@ export function RequestBookButton({book}){
   const stopLoan=watchActiveBookLoan(uid,book.id,active=>{setActiveLoan(active);setLoanError('');if(active===true)setMessage('');},e=>{setLoanError(libraryError(e));setActiveLoan(null);});
   return()=>{stopRequest();stopLoan();};
  },[uid,book.id,attempt]);
- const state=requestButtonState({activeLoan,requestReady:ready,record,busy,availableCopies:book.availableCopies});
+ const online=useOnline();
+ const state=requestButtonState({online,activeLoan,requestReady:ready,record,busy,availableCopies:book.availableCopies});
  async function submit(){
   if(state.disabled||!uid)return;
   setBusy(true);setError('');setMessage('');

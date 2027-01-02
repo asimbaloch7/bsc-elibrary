@@ -5,9 +5,10 @@ export function assertPending(record,studentId,bookId,expectedRequestedAt){if(!r
 
 // An issued request is history; the active loan itself determines eligibility.
 // This covers both direct staff issues and approved requests, including returns.
-export function requestButtonState({activeLoan,requestReady,record,busy,availableCopies}){
+export function requestButtonState({online=true,activeLoan,requestReady,record,busy,availableCopies}){
  if(activeLoan===true)return {disabled:true,label:'Already borrowed',description:'You already have a copy of this book. Return it before requesting again.'};
  if(busy)return {disabled:true,label:'Sending request…',description:'Waiting for the library to confirm your request.'};
+ if(!online)return {disabled:true,label:'Offline',description:'Reconnect to check your request status and availability.'};
  if(activeLoan!==false||!requestReady)return {disabled:true,label:'Checking availability…',description:'Checking your current loans and requests.'};
  if(record?.status==='pending')return {disabled:true,label:'Request pending',description:'The library staff will review your request.'};
  return Number(availableCopies)>0

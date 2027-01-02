@@ -33,6 +33,8 @@ jobs:
           node "$RUNNER_TEMP/bsc-browser-tools/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Verify mobile and desktop layout in Chromium
         run: node tests/browser/mobile-viewport.mjs
+      - name: Verify PWA installation, offline recovery and worker updates
+        run: node tests/browser/pwa.mjs
       - name: Validate Worker bundle without deployment or credentials
         run: npx --yes wrangler@4.175.0 deploy --dry-run --outdir .wrangler/dry-run
   firestore-rules:

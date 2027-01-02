@@ -1,3 +1,7 @@
+@media (max-width: 349px) {
+  .catalog-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Grid tracks must shrink to their container, not to their widest table or
    unbroken title. Wide admin tables keep their own scrolling region. */
 .page,

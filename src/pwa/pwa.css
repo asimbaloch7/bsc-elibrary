@@ -1,0 +1,73 @@
+.install-app { white-space: nowrap; }
+.public-actions .install-app, .catalog-intro .install-app {
+  background: var(--peach);
+  color: var(--walnut-deep);
+  border-color: transparent;
+}
+.public-actions .install-app:hover, .catalog-intro .install-app:hover { background: #d6eae0; }
+.catalog-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.catalog-heading .install-app { min-height: 44px; padding: 8px 12px; font-size: .82rem; }
+.install-guide {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(20px, 5vw, 30px);
+  border: 0;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 18px 60px #071e1640;
+  overscroll-behavior: contain;
+}
+.install-guide::backdrop { background: #0c251dc2; }
+.install-close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+}
+.install-close:hover { background: var(--cream); }
+.install-guide img { border-radius: 50%; margin-bottom: 16px; }
+.install-guide h2 { font-size: 1.45rem; }
+.install-guide p { color: var(--muted); }
+.install-guide ol { padding-left: 1.35rem; margin: 20px 0; }
+.install-guide li { padding-left: 5px; margin-bottom: 12px; }
+.install-guide li::marker { font-weight: 700; color: var(--walnut); }
+.install-note { border-top: 1px solid var(--line); padding-top: 14px; margin: 0; font-size: .84rem; }
+.offline-notice {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 45;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #153c32;
+  color: white;
+  font-size: .875rem;
+}
+.offline-notice svg { flex-shrink: 0; }
+body:has(.offline-notice) { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .public-actions .install-app { flex: 1 1 100%; }
+  .catalog-heading .install-app { font-size: .78rem; padding-inline: 9px; gap: 5px; }
+}
+@media (max-width: 349px) {
+  .catalog-heading .eyebrow { font-size: .65rem; letter-spacing: .015em; gap: 4px; }
+  .catalog-heading .install-app { padding-inline: 7px; }
+}
+@media (display-mode: standalone) {
+  .install-app { display: none !important; }
+  .site-footer { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media print {
+  .install-app, .offline-notice { display: none !important; }
+}

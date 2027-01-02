@@ -212,3 +212,31 @@ No new indexes, environment variables, or Worker changes are required.
 Verify with a temporary title, a repeated submission, a case/spacing variant,
 and an ISBN variant. Confirm only one record exists, then archive the test
 title. Existing loan and request records are unaffected.
+
+## Installable BSC Library app
+
+The production Vite build serves the existing React application at the site root. All student and staff routes continue to use Firebase membership checks and the same backend. This release needs no new dependencies, DNS records, secrets, rules or data migration.
+
+### Install once
+
+- Android users can choose **Install app** on the home page, sign-in screen, catalog or account menu. If Chrome does not offer a prompt, use its menu and look for **Install and create shortcut**, **Install app** or **Add to Home screen**.
+- On iPhone or iPad, open the library in Safari, tap **Share**, select **Add to Home Screen**, enable **Open as Web App** if shown and tap **Add**.
+- On desktop, use the Chrome or Edge install control, or **File → Add to Dock** in supported versions of Safari.
+
+The icon opens the catalog for approved, signed-in members and the welcome page for guests. The first launch may require signing in again. On launchers that support shortcuts, long-press the icon for **Explore books** and **My books**. The My books shortcut returns to that page after sign-in, subject to the normal membership checks.
+
+### Build and update behavior
+
+Use `npm run check` and `npm run preview` on localhost, or deploy the complete `dist` directory to an HTTPS staging origin with its own Firebase project. The Vite development server does not register the worker. The Chromium checks in `tests/browser/pwa.mjs` use the isolated Playwright installation described in the CI workflow.
+
+- Vite emits `/sw.js` with a version based on the build asset list, offline page and worker code. Keep `/sw.js` and `/manifest.webmanifest` revalidating. Keep the root scope and native Cloudflare SPA routing. Serve the script as JavaScript and the manifest as JSON.
+- The worker precaches only versioned JS, CSS and the small logo. It never stores live HTML, API responses, Firebase data, credentials, book covers or searches. The existing Firebase sign-in session is separate. Students should sign out on shared devices.
+- Library navigations use the network. After a successful online visit, a failed navigation shows a private-data-free retry screen at the requested URL. A running app reports lost connectivity and disables new book requests while offline. Availability, sign-in and writes require a connection. The worker does not queue or replay mutations.
+- Existing tabs keep their worker until they close. New versions activate automatically and remove old BSC static caches. Reinstallation is unnecessary. If reverting, publish a known-good build with a working `/sw.js` at the same path. Removing the file alone may leave installed clients controlled by their previous worker.
+
+### Staging acceptance
+
+1. Check the application manifest, 192/512 icons, maskable icon and active service worker at scope `/`. Open a second tab and refresh a deep link.
+2. Install on Android and iPhone. Confirm standalone launch, hidden install controls, email and Google sign-in, catalog search, a disposable request and My books. Check that pending accounts stay blocked and staff retain their usual navigation.
+3. Disable the network, relaunch and check that the offline page reveals no account data. Reconnect and retry. Inspect Cache Storage for the static allowlist only.
+4. Publish another staging build while editing a form. Check that it survives, then close all library tabs and the app. Reopen to verify activation and cache cleanup.
