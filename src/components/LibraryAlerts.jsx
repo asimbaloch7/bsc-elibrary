@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bell, BellRing, BookOpen, ChevronRight, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { formatDate } from '../lib/dates';
-import { enablePush, forgetPush, pushState, pushSupport } from '../pwa/devices.js';
+import { enablePush, forgetPush, pushState, pushSupport, testPush } from '../pwa/devices.js';
 import { watchAlerts } from '../services/alerts.js';
 import './library-alerts.css';
 
@@ -12,7 +12,9 @@ const help = {
   unsupported: 'This browser does not support device alerts. You can still check notifications here.',
   blocked: 'Allow notifications in your browser or device settings, then reopen the library.',
   checking: 'Checking this device…',
-  enabled: 'Notifications are on for this device.',
+  enabled: 'This device is registered for notifications. Send a test to check phone delivery.',
+  repair: 'Notifications need to be reconnected on this device.',
+  unverified: 'Could not verify device notifications. Check your connection and try again.',
 };
 
 function readSeen(key) {
@@ -23,6 +25,8 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
   const secretary = role === 'secretary';
   const destination = secretary ? '/admin/requests' : '/my-books';
   const dialog = useRef(null);
+  const operation = useRef(false);
+  const mounted = useRef(false);
   const seenKey = 'bsc-alerts-seen:' + uid + ':' + role;
   const [seen, setSeen] = useState(() => readSeen(seenKey));
   const [rows, setRows] = useState(null);
@@ -42,21 +46,37 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
     if (dialog.current?.open) markSeen(activity[0]?.at);
   }, () => setListFailed(true)), [uid, role, markSeen]);
 
-  useEffect(() => {
-    let live = true;
-    pushState(auth, uid, role).then(result => { if (live) setState(result); })
-      .catch(() => { if (live) setState('off'); });
-    return () => { live = false; };
+  const checkDevice = useCallback(() => {
+    if (operation.current) return;
+    operation.current = true;
+    void pushState(auth, uid, role)
+      .then(result => { if (mounted.current) setState(result); })
+      .catch(() => { if (mounted.current) setState('unverified'); })
+      .finally(() => { operation.current = false; });
   }, [uid, role]);
 
-  async function toggle() {
-    if (busy) return;
+  useEffect(() => {
+    mounted.current = true;
+    void checkDevice();
+    return () => { mounted.current = false; };
+  }, [checkDevice]);
+
+  async function update(action) {
+    if (operation.current) return;
+    operation.current = true;
     setBusy(true);
     setMessage('');
     try {
-      if (state === 'enabled') {
+      if (action === 'off') {
         await forgetPush(auth);
         setState('off');
+      } else if (action === 'test') {
+        const result = await testPush(auth, uid, role);
+        if (result === 'sent') setMessage('Test accepted by the push service. Look for a Library notification on your phone.');
+        else if (['expired', 'repair', 'rejected'].includes(result)) {
+          setState('repair');
+          setMessage('The push service could not use this subscription. Reconnect notifications and send another test.');
+        } else setMessage('The test could not be confirmed. Check your connection and try again in a minute.');
       } else {
         const result = await enablePush(auth, uid, role);
         if (result === 'enabled') setState(result);
@@ -65,13 +85,20 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
       }
     } catch (error) {
       setMessage(error.name === 'Error' ? error.message : 'Could not update alerts. Check your connection and try again.');
-    } finally { setBusy(false); }
+      if (action === 'enable') setState('repair');
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
   }
 
   function show() {
     closeMenu();
     markSeen(newest);
     dialog.current.showModal();
+    setMessage('');
+    setState('checking');
+    void checkDevice();
   }
 
   return <>
@@ -93,11 +120,20 @@ export function LibraryAlerts({ uid, role, closeMenu }) {
           <h3>{secretary ? 'Book request alerts' : 'Book issue alerts'}</h3>
           <p>{help[state] || (secretary ? 'Get an alert when a student requests a book. Your email alerts will continue.' :
             'Get an alert when a book is issued to you, even with the app closed.')}</p>
-          {['off', 'enabled'].includes(state) && <button type="button"
-            className={'btn ' + (state === 'enabled' ? 'btn-ghost' : 'btn-primary')} disabled={busy} onClick={toggle}>
-            {busy ? 'Updating…' : state === 'enabled' ? 'Turn off notifications' : 'Enable notifications'}
-          </button>}
-          {message && <p role="alert">{message}</p>}
+          <div className="alerts-actions">
+            {['off', 'repair'].includes(state) && <button type="button" className="btn btn-primary"
+              disabled={busy} onClick={() => update('enable')}>
+              {state === 'repair' ? 'Reconnect notifications' : 'Enable notifications'}
+            </button>}
+            {state === 'enabled' && <button type="button" className="btn btn-primary"
+              disabled={busy} onClick={() => update('test')}>Send test notification</button>}
+            {state === 'unverified' && <button type="button" className="btn btn-primary"
+              disabled={busy} onClick={() => { setState('checking'); void checkDevice(); }}>Check again</button>}
+            {['enabled', 'repair', 'unverified'].includes(state) && <button type="button" className="btn btn-ghost"
+              disabled={busy} onClick={() => update('off')}>Turn off notifications</button>}
+          </div>
+          {busy && <p role="status">Updating…</p>}
+          {message && <p role="status">{message}</p>}
         </div>
       </section>
       <h3 className="alerts-recent">Recent activity</h3>

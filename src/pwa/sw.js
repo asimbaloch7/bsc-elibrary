@@ -71,12 +71,13 @@ function currentBinding() {
 self.addEventListener('push', event => {
   let data;
   try { data = event.data?.json(); } catch { return; }
-  if (!data?.binding || !['request', 'issue'].includes(data.kind) || !/^[\w-]{32}$/.test(data.tag)) return;
+  if (!data?.binding || !['request', 'issue', 'test'].includes(data.kind) || !/^[\w-]{32}$/.test(data.tag)) return;
   event.waitUntil((async () => {
     if (await currentBinding() !== data.binding) return;
     const request = data.kind === 'request';
-    await self.registration.showNotification(request ? 'New book request' : 'Book issued to you', {
-      body: request ? 'A student requested a book. Tap to review the request.' :
+    const test = data.kind === 'test';
+    await self.registration.showNotification(test ? 'Library notification test' : request ? 'New book request' : 'Book issued to you', {
+      body: test ? 'Notifications are working on this device.' : request ? 'A student requested a book. Tap to review the request.' :
         'A book has been issued to you. Open My books to check the due date.',
       icon: '/icons/library-192.png',
       tag: 'bsc-' + data.tag,
@@ -88,10 +89,10 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const data = event.notification.data;
-  if (!data?.binding || !['request', 'issue'].includes(data.kind)) return;
+  if (!data?.binding || !['request', 'issue', 'test'].includes(data.kind)) return;
   event.waitUntil((async () => {
     if (await currentBinding() !== data.binding) return;
-    const target = new URL(data.kind === 'request' ? '/admin/requests' : '/my-books', self.location.origin).href;
+    const target = new URL(data.kind === 'test' ? '/' : data.kind === 'request' ? '/admin/requests' : '/my-books', self.location.origin).href;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const samePage = windows.find(client => client.url === target);
     if (samePage) return samePage.focus();

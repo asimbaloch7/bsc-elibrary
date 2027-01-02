@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { handlePush } from '../functions/api/notifications/push.js';
 import { deliverPush, drainPush, libraryEvent, sendToDevice } from '../functions/lib/libraryPush.js';
 import { manageDevice, validEndpoint } from '../functions/lib/pushDevices.js';
@@ -94,13 +95,14 @@ async function fixture() {
   return { docs, device, profile, options, sent, api, store: await pushStore(config, options) };
 }
 
-async function subscription() {
+async function subscription(withKey = false) {
   const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const bytes = await crypto.subtle.exportKey('raw', pair.publicKey);
-  return {
+  const sub = {
     endpoint: fcm + 'fixture',
     keys: { auth: Buffer.alloc(16, 1).toString('base64url'), p256dh: Buffer.from(bytes).toString('base64url') },
   };
+  return withKey ? { sub, privateKey: pair.privateKey } : sub;
 }
 
 test('only verified active members can enroll and the designated secretary shares one public signing key', async () => {
@@ -141,7 +143,7 @@ test('subscription validation, ownership, renewal, stale revocation and opt-out'
 test('the provider receives encrypted Web Push with the project key and no redirects', async () => {
   const { store } = await fixture();
   const keys = await pushKeys(store, true);
-  const sub = await subscription();
+  const { sub, privateKey } = await subscription(true);
   const device = { fields: { endpoint: str(sub.endpoint), auth: str(sub.keys.auth),
     p256dh: str(sub.keys.p256dh), binding: str(crypto.randomUUID()) } };
   const message = { kind: 'issue', tag: 'A'.repeat(32) };
@@ -153,7 +155,25 @@ test('the provider receives encrypted Web Push with the project key and no redir
       assert.equal(init.headers.topic, message.tag);
       assert.ok(init.headers.authorization.endsWith('k=' + keys.publicKey));
       assert.ok(init.body.byteLength > 100);
-      assert.ok(!Buffer.from(init.body).includes(field(device, 'binding')));
+      const encrypted = Buffer.from(init.body);
+      assert.ok(!encrypted.includes(field(device, 'binding')));
+      // Independently decrypt the wire payload using the receiving device key
+      // and RFC 8291's Web Push HKDF and AES-GCM steps.
+      const salt = encrypted.subarray(0, 16), len = encrypted[20];
+      const sender = encrypted.subarray(21, 21 + len);
+      const senderKey = await crypto.subtle.importKey('raw', sender, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const shared = Buffer.from(await crypto.subtle.deriveBits({ name: 'ECDH', public: senderKey }, privateKey, 256));
+      const info = Buffer.concat([Buffer.from('WebPush: info\0'), Buffer.from(sub.keys.p256dh, 'base64url'), sender]);
+      const ikm = hkdfSync('sha256', shared, Buffer.from(sub.keys.auth, 'base64url'), info, 32);
+      const cek = hkdfSync('sha256', ikm, salt, 'Content-Encoding: aes128gcm\0', 16);
+      const nonce = hkdfSync('sha256', ikm, salt, 'Content-Encoding: nonce\0', 12);
+      const decipher = createDecipheriv('aes-128-gcm', Buffer.from(cek), Buffer.from(nonce));
+      decipher.setAuthTag(encrypted.subarray(-16));
+      const plaintext = Buffer.concat([decipher.update(encrypted.subarray(21 + len, -16)), decipher.final()]);
+      let end = plaintext.length - 1;
+      while (plaintext[end] === 0) end--;
+      assert.equal(plaintext[end], 2);
+      assert.deepEqual(JSON.parse(plaintext.subarray(0, end).toString()), { ...message, binding: field(device, 'binding') });
       return new Response(null, { status });
     });
     assert.equal(result, expected);
@@ -219,5 +239,61 @@ test('notification service errors never change the result of a saved request or 
   const offline = async () => { calls++; throw Error('offline'); };
   await wakePush(auth, 'sam', 'request', 'book', offline);
   await wakePush(auth, 'sec', 'issue', 'loan1', offline);
+  assert.equal(calls, 2);
+  calls = 0;
+  await wakePush(auth, 'sam', 'request', 'book', async () => {
+    calls++;
+    return Response.json({ error: 'not authorized' }, { status: 403 });
+  });
   assert.equal(calls, 1);
+});
+
+test('phone status is checked against its server record, current VAPID key, expiry and provider rejection', async () => {
+  const { api, docs, options } = await fixture();
+  const { publicKey } = await (await api('sam', 'key')).json();
+  const sub = await subscription();
+  const registration = { binding: crypto.randomUUID(), subscription: sub, publicKey };
+  const path = 'libraryPushDevices/' + await digest(sub.endpoint);
+  const status = async (uid = 'sam', fields = registration) => (await api(uid, 'status', fields)).json();
+  assert.deepEqual(await status(), { enabled: false });
+  await api('sam', 'subscribe', registration);
+  assert.deepEqual(await status(), { enabled: true, renew: false });
+  for (const fields of [{ ...registration, binding: crypto.randomUUID() }, { ...registration, publicKey: 'old-key' },
+    { ...registration, subscription: { ...sub, keys: { ...sub.keys, auth: 'wrong-key' } } }])
+    assert.deepEqual(await status('sam', fields), { enabled: false });
+  assert.deepEqual(await status('other'), { enabled: false });
+  options.now = now + 8 * 86400000;
+  assert.deepEqual(await status(), { enabled: true, renew: true });
+  options.now = now + 91 * 86400000;
+  assert.deepEqual(await status(), { enabled: false });
+  options.now = now + 1000;
+  // A real issue attempt rejects the device. Reopening the bell must report
+  // a repair, not simply rely on the browser's permission setting.
+  options.send = async () => 'rejected';
+  docs.get(path).fields.enabledAt = time(now - 1000);
+  await api('sec', 'issue', { id: 'loan1' });
+  assert.deepEqual(await status(), { enabled: false, renew: false });
+  await api('sam', 'unsubscribe', registration);
+  await api('sam', 'subscribe', { ...registration, binding: crypto.randomUUID() });
+  assert.deepEqual(await status(), { enabled: false });
+});
+
+test('a phone test targets only its registered device and is rate limited, including concurrent tests', async () => {
+  const { api, options, docs, sent } = await fixture();
+  const { publicKey } = await (await api('sam', 'key')).json();
+  const sub = await subscription();
+  const registration = { binding: crypto.randomUUID(), subscription: sub, publicKey };
+  await api('sam', 'subscribe', registration);
+  assert.equal((await api('staff', 'test', registration)).status, 403);
+  assert.deepEqual(await (await api('other', 'test', registration)).json(), { result: 'repair' });
+  assert.deepEqual(await (await api('sam', 'test', { ...registration, binding: crypto.randomUUID() })).json(), { result: 'repair' });
+  const responses = await Promise.all([api('sam', 'test', registration), api('sam', 'test', registration)]);
+  assert.equal(responses.filter(response => response.ok).length, 1);
+  assert.deepEqual(await responses.find(response => response.ok).json(), { result: 'sent' });
+  assert.deepEqual(sent.map(([uid, message]) => [uid, message.kind]), [['sam', 'test']]);
+  assert.equal((await api('sam', 'test', registration)).status, 429);
+  options.now = now + 61000;
+  options.send = async () => 'expired';
+  assert.deepEqual(await (await api('sam', 'test', registration)).json(), { result: 'expired' });
+  assert.equal(docs.has('libraryPushDevices/' + await digest(sub.endpoint)), false);
 });
