@@ -91,3 +91,31 @@ export async function reserveBookIdentity({ id, previous, next, read, create, re
     if (!after.includes(key) && owners.get(key) === id) remove(key);
   }
 }
+
+// Build once for advisory form lookups. Candidate lists preserve legacy
+// duplicates and their original order; the server transaction still checks
+// identity locks and a fresh catalog before writes.
+export function createBookIdentityIndex(books) {
+  const entries=new Map();
+  const keys=book=>{
+    const title=normalizeBookText(book.title),author=normalizeBookText(book.author),isbn=isbnIdentity(book.isbn);
+    return [...(title&&author?[JSON.stringify(['title',title,author])]:[]),...(isbn?[JSON.stringify(['isbn',isbn])]:[])];
+  };
+  books.forEach((book,index)=>{
+    for(const key of keys(book)){
+      if(!entries.has(key))entries.set(key,[]);
+      entries.get(key).push({book,index});
+    }
+  });
+  return (book,ignoreId=null)=>{
+    let active=null,archived=null;
+    for(const key of keys(book)){
+      for(const entry of entries.get(key)||[]){
+        if(entry.book.id===ignoreId)continue;
+        if(entry.book.archived){if(!archived||entry.index<archived.index)archived=entry;}
+        else if(!active||entry.index<active.index)active=entry;
+      }
+    }
+    return (active||archived)?.book||null;
+  };
+}
